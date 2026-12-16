@@ -1,0 +1,20 @@
+{
+  "type": "provider",
+  "name": "Eartide test",
+  "shows": [
+    {
+      "id": "tones",
+      "kind": "audiobook",
+      "title": "Wrong title",
+      "author": "Eartide",
+      "image": "cover.png",
+      "category": "Science",
+      "episodes": [
+        { "title": "Chapter 1", "audio": "chapter-1.mp3", "duration": 70 },
+        { "title": "Chapter 2", "audio": "chapter-2.mp3", "duration": "1:10" },
+        { "title": "Chapter 3", "audio": "chapter-3.mp3", "duration": "1:10" }
+      ]
+    },
+    "https://feeds.simplecast.com/54nAGcIl"
+  ]
+}

@@ -3,7 +3,7 @@ import XCTest
 /// Walks through the app like a person would, and saves pictures on the Mac in /tmp/eartide-shots
 final class WalkthroughTests: XCTestCase {
     private let app = XCUIApplication()
-    private let source = "https://raw.githubusercontent.com/Daniel-ape/eartide/main/android/test/sources/"
+    private let source = "https://raw.githubusercontent.com/Daniel-ape/eartide/main/ios/TestSource/"
     private var isPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
 
     override func setUp() { continueAfterFailure = true }
@@ -59,7 +59,7 @@ final class WalkthroughTests: XCTestCase {
         add(source + "missing.json")
         XCTAssertTrue(app.staticTexts["The file was not found (404). Check the link."].waitForExistence(timeout: 20))
         add(source + "provider.json")
-        XCTAssertTrue(app.staticTexts["LibriVox test"].waitForExistence(timeout: 30))
+        XCTAssertTrue(app.staticTexts["Eartide test"].waitForExistence(timeout: 30))
         add(source + "metadata.json")
         XCTAssertTrue(app.staticTexts["Test metadata"].waitForExistence(timeout: 30))
         shot("04-sources")
@@ -68,9 +68,9 @@ final class WalkthroughTests: XCTestCase {
         open("Audiobooks")
         sleep(6)
         shot("05-audiobooks")
-        let book = app.staticTexts["The Art of War"].firstMatch
+        let book = app.staticTexts["Three Tones"].firstMatch
         XCTAssertTrue(book.waitForExistence(timeout: 10), "The metadata file should rename the audiobook")
-        if book.exists { book.tap(); sleep(4); shot("06-audiobook") }
+        if book.exists { book.tap(); sleep(4); shot("06-audiobook"); back() }
 
         // Top chart: follow two shows
         open("Podcasts")
@@ -118,7 +118,7 @@ final class WalkthroughTests: XCTestCase {
         openSettings()
         app.buttons["settings-Appearance"].tap()
         sleep(1)
-        app.buttons["Dynamic"].tap()
+        app.buttons["Dynamic"].firstMatch.tap()
         sleep(3)
         shot("14-appearance")
         closeSettings()
@@ -131,10 +131,20 @@ final class WalkthroughTests: XCTestCase {
         open("Audiobooks")
         sleep(2)
         shot("17-audiobooks-dynamic")
+        app.staticTexts["Three Tones"].firstMatch.tap()
+        let play = app.buttons["play-show"].firstMatch
+        XCTAssertTrue(play.waitForExistence(timeout: 10))
+        sleep(3)
+        play.tap()
+        sleep(1)
+        if !isPad { app.staticTexts["Chapter 1"].firstMatch.tap() }
+        isPlaying("Audiobook from a source")
+        sleep(2)
+        shot("18-audiobook-player")
         if isPad {
             XCUIDevice.shared.orientation = .portrait
             sleep(3)
-            shot("18-portrait")
+            shot("19-portrait")
         }
         XCTAssertEqual(app.state, .runningForeground)
     }
@@ -155,11 +165,8 @@ final class WalkthroughTests: XCTestCase {
         let field = app.textFields["source-link"]
         XCTAssertTrue(field.waitForExistence(timeout: 10))
         field.tap()
-        if let old = field.value as? String, old.hasPrefix("http"), !old.contains("example.com") {
-            field.press(forDuration: 1.2)
-            if app.menuItems["Select All"].waitForExistence(timeout: 2) { app.menuItems["Select All"].tap() }
-            else { field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: old.count)) }
-        }
+        let clear = app.buttons["Clear the link"].firstMatch
+        if clear.exists { clear.tap(); field.tap() }
         field.typeText(link + "\n")
         sleep(1)
     }

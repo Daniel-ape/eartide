@@ -20,6 +20,8 @@ struct NowPlayingView: View {
     @State private var showSpeed = false
     @State private var showSleep = false
     @State private var showChapters = false
+    /// The colors of the cover, for the background
+    @State private var tint: Palette?
 
     var body: some View {
         Group {
@@ -29,6 +31,7 @@ struct NowPlayingView: View {
                 Color.clear.onAppear { close() }
             }
         }
+        .task(id: player.current?.artworkURL) { tint = await coverPalette(player.current?.artworkURL) }
         .presentationDragIndicator(.hidden)
         .onDisappear { player.isScrubbing = false }
         .sheet(isPresented: $showSpeed) { SpeedSheet().presentationDetents([.height(500)]) }
@@ -541,12 +544,12 @@ struct NowPlayingView: View {
             ZStack {
                 Color.black
                 // Omslagets egen färg uppifrån, mörkare nedåt så knapparna syns
-                LinearGradient(colors: [(player.artTint ?? Theme.card2).opacity(0.95),
-                                        (player.artTint ?? Theme.card2).opacity(0.5),
+                LinearGradient(colors: [(tint?.top ?? Theme.card2).opacity(0.95),
+                                        (tint?.top ?? Theme.card2).opacity(0.5),
                                         Color.black],
                                startPoint: .top, endPoint: .bottom)
             }
-            .animation(.easeInOut(duration: 0.6), value: player.artTint)
+            .animation(.easeInOut(duration: 0.6), value: tint)
             .ignoresSafeArea()
         }
     }

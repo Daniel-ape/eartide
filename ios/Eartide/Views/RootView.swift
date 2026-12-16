@@ -199,12 +199,12 @@ struct RootView: View {
                         .padding(.leading, 14).padding(.vertical, 8)
                         .transition(.move(edge: .leading).combined(with: .opacity))
                 }
-                ZStack {
+                // The menu to the left is used instead of the system's own tab bar
+                TabView(selection: $tab) {
                     ForEach(AppTab.allCases, id: \.self) { t in
-                        page(t)
-                            .opacity(tab == t ? 1 : 0)
-                            .allowsHitTesting(tab == t)
-                            .accessibilityHidden(tab != t)
+                        Tab(t.title, systemImage: t.icon, value: t) {
+                            page(t).toolbarVisibility(.hidden, for: .tabBar)
+                        }
                     }
                 }
                 .frame(maxWidth: .infinity)

@@ -38,11 +38,20 @@ struct SourcesView: View {
                 TextField("Link to a source", text: $link, prompt: Text(verbatim: "https://example.com/podcasts.json").foregroundStyle(Theme.secondary))
                     .keyboardType(.URL).textContentType(.URL).submitLabel(.done)
                     .textInputAutocapitalization(.never).autocorrectionDisabled()
-                    .padding(.horizontal, 16)
+                    .padding(.leading, 16)
+                    .padding(.trailing, link.isEmpty ? 16 : 48)
                     .frame(height: 54)
                     .background(Theme.card2, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                     .overlay { RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Theme.line, lineWidth: 1) }
                     .accessibilityIdentifier("source-link")
+                    .overlay(alignment: .trailing) {
+                        if !link.isEmpty {
+                            Button { link = ""; error = nil } label: {
+                                Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.secondary).frame(width: 48, height: 54).contentShape(Rectangle())
+                            }
+                            .accessibilityLabel("Clear the link")
+                        }
+                    }
                     .onChange(of: link) { _, v in if !v.isEmpty { error = nil; info = nil } }
                     .onSubmit(addLink)
                 if let error { note(error, warning) }

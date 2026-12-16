@@ -746,9 +746,14 @@ struct SettingsButton: View {
     @EnvironmentObject var library: Library
     @EnvironmentObject var player: Player
     @EnvironmentObject var catalog: CatalogService
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var show = false
 
     var body: some View {
+        if sizeClass != .regular { button }
+    }
+
+    private var button: some View {
         Button { show = true } label: {
             Image(systemName: "gearshape.fill")
                 .font(.system(size: 19, weight: .semibold))
