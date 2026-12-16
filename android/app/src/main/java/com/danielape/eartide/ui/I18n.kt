@@ -768,3 +768,12 @@ fun Text(
     text = text, modifier = modifier, color = color, fontSize = fontSize, fontWeight = fontWeight,
     textAlign = textAlign, lineHeight = lineHeight, overflow = overflow, maxLines = maxLines, style = style,
 )
+
+/** Same as the Material icon, but the description read by screen readers is translated */
+@Composable
+fun Icon(
+    imageVector: androidx.compose.ui.graphics.vector.ImageVector,
+    contentDescription: String?,
+    modifier: Modifier = Modifier,
+    tint: Color = androidx.compose.material3.LocalContentColor.current,
+) = androidx.compose.material3.Icon(imageVector, contentDescription?.let { tr(it) }, modifier, tint)

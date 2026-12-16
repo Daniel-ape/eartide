@@ -511,7 +511,9 @@ object TopCharts {
         val missing = stale
         coroutineScope {
             missing.map { c ->
-                async(Dispatchers.IO) { c.code to runCatching { fetch(c.code) }.getOrNull() }
+                async(Dispatchers.IO) {
+                    c.code to runCatching { fetch(c.code) }.onFailure { android.util.Log.w("TopCharts", c.code, it) }.getOrNull()
+                }
             }.awaitAll()
         }.forEach { (code, items) ->
             if (!items.isNullOrEmpty()) store(code, items)
@@ -525,7 +527,7 @@ object TopCharts {
             ids = runCatching {
                 val top = JSONObject(String(Net.request("https://$host/api/v2/$cc/podcasts/top/50/podcasts.json")))
                 (top.optJSONObject("feed")?.optJSONArray("results") ?: JSONArray()).objects().mapNotNull { it.optStr("id") }
-            }.getOrDefault(emptyList())
+            }.onFailure { android.util.Log.w("TopCharts", "$cc $host", it) }.getOrDefault(emptyList())
             if (ids.isNotEmpty()) break
         }
         if (ids.isEmpty()) return emptyList()

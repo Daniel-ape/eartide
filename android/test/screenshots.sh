@@ -54,6 +54,8 @@ tap "Audiobooks"; shot 11-audiobooks-from-source 6
 tap "The Art of War"; shot 12-audiobook 6
 tap "Börja lyssna"; tap "Start listening"; shot 13-playing 8
 
+adb logcat -d -s TopCharts:W | cut -c1-200 | head -30
+
 # A crash makes the job fail
 if adb logcat -d | grep -A 30 "FATAL EXCEPTION" | grep -q $PKG; then
   adb logcat -d | grep -A 40 "FATAL EXCEPTION"

@@ -1,6 +1,5 @@
 package com.danielape.eartide.ui
 
-import androidx.compose.material3.Icon
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -202,7 +201,6 @@ private fun androidx.compose.foundation.lazy.LazyListScope.continueRow(list: Lis
 private fun androidx.compose.foundation.lazy.LazyListScope.welcome() {
     val all = EartideApp.catalog.podcasts.toList()
     if (all.isEmpty()) {
-        item { SectionHeader("Populärt i Eartide", kind = "podcast") }
         item {
             if (EartideApp.catalog.state == com.danielape.eartide.Catalog.State.LOADING) {
                 Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { androidx.compose.material3.CircularProgressIndicator(color = W.accent) }
