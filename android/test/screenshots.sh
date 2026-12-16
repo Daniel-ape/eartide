@@ -43,18 +43,24 @@ tap "Dynamic"; shot 08-appearance-dynamic 3
 adb shell input keyevent KEYCODE_BACK; sleep 2
 tap "Sources"; shot 09-sources-empty 3
 BASE="https://raw.githubusercontent.com/${GITHUB_REPOSITORY:-Daniel-ape/eartide}/${GITHUB_SHA:-main}/android/test/sources"
+hide_keyboard() { adb shell dumpsys input_method | grep -q "mInputShown=true" && adb shell input keyevent KEYCODE_BACK; sleep 1; }
 for f in provider metadata; do
-  tap "https://example.com/podcasts.json"; sleep 1
+  tap "Link to a source"; sleep 2
   adb shell input text "$BASE/$f.json"; sleep 1
-  adb shell input keyevent KEYCODE_ENTER; sleep 6
-  adb shell input keyevent KEYCODE_ESCAPE
+  hide_keyboard
+  tap "Add link"; sleep 7
 done
-shot 10-sources-added 2
+shot 10-sources-added 1
 tap "Audiobooks"; shot 11-audiobooks-from-source 6
 tap "The Art of War"; shot 12-audiobook 6
-tap "Börja lyssna"; tap "Start listening"; shot 13-playing 8
+tap "Start listening"; shot 13-mini-player 8
+tap "Follow"; sleep 3
+tap "Home"; shot 14-home-dynamic 5
+tap "始計第一"; shot 15-player 6
+adb shell input keyevent KEYCODE_BACK; sleep 2
+tap "Podcasts"; shot 16-podcasts 5
 
-adb logcat -d -s TopCharts:W | cut -c1-200 | head -30
+adb logcat -d -s TopCharts:W | cut -c1-200 | grep -v "	at " | head -10
 
 # A crash makes the job fail
 if adb logcat -d | grep -A 30 "FATAL EXCEPTION" | grep -q $PKG; then

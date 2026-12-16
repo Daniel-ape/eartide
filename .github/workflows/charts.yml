@@ -1,0 +1,30 @@
+name: Update charts
+
+on:
+  push:
+    branches: [main]
+    paths: ["scripts/charts.py", ".github/workflows/charts.yml"]
+  schedule:
+    - cron: "23 */6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  charts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Collect
+        run: |
+          curl -sfL -o charts.json "https://raw.githubusercontent.com/${{ github.repository }}/charts/charts.json" || true
+          python3 scripts/charts.py
+      # One file in a branch of its own, without history
+      - name: Save in the charts branch
+        run: |
+          mkdir out && cp charts.json out/ && cd out
+          git init -q -b charts
+          git add -A
+          git -c user.name="github-actions" -c user.email="github-actions@github.com" commit -qm "Charts"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" charts

@@ -47,6 +47,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -122,7 +124,7 @@ fun SourcesScreen() {
                         textStyle = TextStyle(color = Color.White, fontSize = 16.sp, fontFamily = Inter), cursorBrush = SolidColor(W.accent),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
                         keyboardActions = KeyboardActions(onDone = { if (link.isNotBlank() && !Sources.isBusy) add { Sources.addLink(link) } }),
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Link to a source" },
                     )
                 }
                 error?.let { Text(it, color = Color(0xFFFFB454), fontSize = 14.sp, lineHeight = 20.sp, modifier = Modifier.padding(start = 4.dp, top = 10.dp)) }

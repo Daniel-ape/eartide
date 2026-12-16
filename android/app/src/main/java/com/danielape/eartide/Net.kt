@@ -508,7 +508,11 @@ object TopCharts {
         restore()
         val stale = countries.filter { System.currentTimeMillis() - (loadedAt[it.code] ?: 0L) > 6 * 3600_000L }
         if (stale.isEmpty()) return
-        val missing = stale
+        val site = withContext(Dispatchers.IO) { loadCollected() }
+        site?.forEach { (code, items) -> store(code, items) }
+        // Whatever was missing there is fetched from Apple
+        val missing = stale.filter { site?.containsKey(it.code) != true }
+        if (missing.isEmpty()) return
         coroutineScope {
             missing.map { c ->
                 async(Dispatchers.IO) {
@@ -519,6 +523,17 @@ object TopCharts {
             if (!items.isNullOrEmpty()) store(code, items)
         }
     }
+
+    /** All charts in one small file that the repo updates every six hours */
+    private suspend fun loadCollected(): Map<String, List<Podcast>>? = runCatching {
+        val o = JSONObject(String(Net.request("https://raw.githubusercontent.com/Daniel-ape/eartide/charts/charts.json"))).getJSONObject("charts")
+        countries.associate { c ->
+            c.code to (o.optJSONArray(c.code) ?: JSONArray()).objects().map {
+                Podcast(feedUrl = it.getString("f"), title = it.optStr("t") ?: "Podcast", author = it.optStr("a") ?: "",
+                    artworkUrl = it.optStr("i"), category = it.optStr("c"))
+            }
+        }.filterValues { it.isNotEmpty() }.takeIf { it.isNotEmpty() }
+    }.getOrNull()
 
     private suspend fun fetch(cc: String): List<Podcast> {
         // Apple har två adresser för topplistorna; prova den nya först
