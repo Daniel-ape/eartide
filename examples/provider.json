@@ -1,0 +1,28 @@
+{
+  "type": "provider",
+  "name": "My favorites",
+  "author": "Your name",
+  "shows": [
+    {
+      "id": "night-train",
+      "title": "Night Train",
+      "author": "Sam Example",
+      "image": "covers/night-train.jpg",
+      "description": "Stories from the sleeper car.",
+      "category": "Society & Culture",
+      "language": "en",
+      "feed": "https://example.com/night-train/feed.xml"
+    },
+    {
+      "id": "pinewood",
+      "kind": "audiobook",
+      "title": "Pinewood",
+      "author": "Alex Example",
+      "image": "covers/pinewood.jpg",
+      "episodes": [
+        { "title": "Chapter 1", "audio": "audio/pinewood-1.mp3", "duration": "28:10" },
+        { "title": "Chapter 2", "audio": "audio/pinewood-2.mp3", "duration": "31:45" }
+      ]
+    }
+  ]
+}

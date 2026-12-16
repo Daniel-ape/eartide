@@ -122,7 +122,7 @@ fun NowPlayingScreen() {
     var showCast by remember { mutableStateOf(false) }
 
     // Kapitel för ljudböcker: hämta flödet om det inte redan finns
-    val pod = lib.subscriptions.firstOrNull { it.feedUrl == e.podcastFeed } ?: EartideApp.catalog.all.firstOrNull { it.feedUrl == e.podcastFeed }
+    val pod = lib.subscriptions.firstOrNull { it.feedUrl == e.podcastFeed } ?: EartideApp.catalog.everything.firstOrNull { it.feedUrl == e.podcastFeed }
     LaunchedEffect(e.podcastFeed) {
         if (lib.episodesByFeed[e.podcastFeed] == null && pod != null) lib.refresh(pod)
     }

@@ -95,7 +95,7 @@ fun PodcastScreen(initial: Podcast) {
     val player = EartideApp.player
     val scope = rememberCoroutineScope()
     val p = lib.subscriptions.firstOrNull { it.feedUrl == initial.feedUrl }
-        ?: catalog.all.firstOrNull { it.feedUrl == initial.feedUrl } ?: initial
+        ?: catalog.everything.firstOrNull { it.feedUrl == initial.feedUrl } ?: initial
     var loading by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
     // Ljudböcker visas från början (kapitel 1 först), poddar nyast först
@@ -363,7 +363,7 @@ fun EpisodeScreen(e: Episode) {
                         e.podcastTitle, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Color.White.copy(alpha = 0.8f),
                         modifier = Modifier.clickable {
                             val pod = lib.subscriptions.firstOrNull { it.feedUrl == e.podcastFeed }
-                                ?: EartideApp.catalog.all.firstOrNull { it.feedUrl == e.podcastFeed }
+                                ?: EartideApp.catalog.everything.firstOrNull { it.feedUrl == e.podcastFeed }
                             if (pod != null) Nav.push(Route.Pod(pod))
                         },
                     )

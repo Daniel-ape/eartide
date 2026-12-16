@@ -161,6 +161,7 @@ object FeedParser {
      * och webbsidor som länkar till sitt flöde. Ger alltid ett svar inom 40 sekunder.
      */
     suspend fun fetch(input: String): Result {
+        Sources.result(input)?.let { return it }
         return try {
             withTimeout(40_000) { fetchInner(normalize(input), 0) }
         } catch (e: kotlinx.coroutines.TimeoutCancellationException) {

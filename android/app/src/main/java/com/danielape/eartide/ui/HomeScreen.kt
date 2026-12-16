@@ -206,9 +206,12 @@ private fun androidx.compose.foundation.lazy.LazyListScope.welcome() {
         item {
             if (EartideApp.catalog.state == com.danielape.eartide.Catalog.State.LOADING) {
                 Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { androidx.compose.material3.CircularProgressIndicator(color = W.accent) }
-            } else {
+            } else Column {
                 TopChartsRow()
-                Text("Podcasts will show up here soon.", color = W.secondary, modifier = Modifier.padding(horizontal = 16.dp))
+                Column(Modifier.padding(horizontal = 16.dp, vertical = 20.dp)) {
+                    Text("Add a source to get more podcasts here.", color = W.secondary, fontSize = 15.sp, modifier = Modifier.padding(bottom = 14.dp))
+                    AccentButton("Add a source") { Nav.push(Route.Sources) }
+                }
             }
         }
         return

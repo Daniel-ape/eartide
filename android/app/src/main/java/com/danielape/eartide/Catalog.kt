@@ -1,6 +1,7 @@
 package com.danielape.eartide
 
 import android.content.Context
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -29,8 +30,14 @@ class Catalog(context: Context, private val prefs: Prefs, private val library: L
     val all = mutableStateListOf<Podcast>()
     /** Bara poddar (ljudböcker har en egen flik) */
     /** Dolda (privata) poddar syns bara för den som är inloggad som admin */
-    val podcasts: List<Podcast> get() = all.filter { !it.isAudiobook && (isAdmin || !it.hidden) && !it.isTrashed }
-    val audiobooks: List<Podcast> get() = all.filter { it.isAudiobook && (isAdmin || !it.hidden) && !it.isTrashed }
+    val podcasts: List<Podcast> get() = everything.filter { !it.isAudiobook }
+    val audiobooks: List<Podcast> get() = everything.filter { it.isAudiobook }
+    /** What the user sees: the catalog plus shows from the user's own sources, with metadata files applied */
+    val everything: List<Podcast> by derivedStateOf {
+        val shown = all.filter { (isAdmin || !it.hidden) && !it.isTrashed }.map { Sources.withMetadata(it) }
+        val known = shown.map { it.feedUrl }.toSet()
+        shown + Sources.podcasts.filter { it.feedUrl !in known }
+    }
     /** För adminpanelen: med de dolda (men inte de i papperskorgen) */
     val adminPodcasts: List<Podcast> get() = all.filter { !it.isAudiobook && !it.isTrashed }
     val adminAudiobooks: List<Podcast> get() = all.filter { it.isAudiobook && !it.isTrashed }

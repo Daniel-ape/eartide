@@ -40,6 +40,20 @@ tap "Settings"; shot 06-settings 3
 tap "Appearance"; shot 07-appearance 3
 tap "Dynamic"; shot 08-appearance-dynamic 3
 
+adb shell input keyevent KEYCODE_BACK; sleep 2
+tap "Sources"; shot 09-sources-empty 3
+BASE="https://raw.githubusercontent.com/${GITHUB_REPOSITORY:-Daniel-ape/eartide}/${GITHUB_SHA:-main}/android/test/sources"
+for f in provider metadata; do
+  tap "https://example.com/podcasts.json"; sleep 1
+  adb shell input text "$BASE/$f.json"; sleep 1
+  adb shell input keyevent KEYCODE_ENTER; sleep 6
+  adb shell input keyevent KEYCODE_ESCAPE
+done
+shot 10-sources-added 2
+tap "Audiobooks"; shot 11-audiobooks-from-source 6
+tap "The Art of War"; shot 12-audiobook 6
+tap "Börja lyssna"; tap "Start listening"; shot 13-playing 8
+
 # A crash makes the job fail
 if adb logcat -d | grep -A 30 "FATAL EXCEPTION" | grep -q $PKG; then
   adb logcat -d | grep -A 40 "FATAL EXCEPTION"

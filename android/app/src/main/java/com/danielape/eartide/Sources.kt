@@ -1,0 +1,349 @@
+package com.danielape.eartide
+
+import android.content.Context
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONException
+import org.json.JSONObject
+import org.json.JSONTokener
+import java.io.File
+import java.net.URL
+import java.security.MessageDigest
+
+/** One show in a source file. Everything except an identifier can be missing. */
+data class SourceShow(
+    val key: String,
+    val id: String?,
+    val feed: String?,
+    val title: String?,
+    val author: String?,
+    val image: String?,
+    val description: String?,
+    val category: String?,
+    val language: String?,
+    val audiobook: Boolean?,
+    val episodes: List<Episode>,
+) {
+    fun toPodcast() = Podcast(
+        feedUrl = key, title = title ?: feed ?: "Podcast", author = author ?: "", artworkUrl = image,
+        summary = description, category = category, language = language, kind = if (audiobook == true) "audiobook" else "podcast",
+    )
+
+    /** Puts this show's details on top of a podcast. Only fields that exist here are changed. */
+    fun dress(p: Podcast) = p.copy(
+        title = title ?: p.title, author = author ?: p.author, artworkUrl = image ?: p.artworkUrl,
+        summary = description ?: p.summary, category = category ?: p.category, language = language ?: p.language,
+        kind = when (audiobook) { true -> "audiobook"; false -> "podcast"; null -> p.kind },
+    )
+}
+
+data class ParsedSource(val type: String, val name: String, val author: String?, val shows: List<SourceShow>, val skipped: Int)
+
+data class Source(
+    /** The link, or "file:..." for a file picked on the phone */
+    val url: String,
+    val enabled: Boolean,
+    val updatedAt: Long,
+    val raw: String,
+    val parsed: ParsedSource,
+    val error: String? = null,
+) {
+    val isFile: Boolean get() = url.startsWith("file:")
+    val isMetadata: Boolean get() = parsed.type == "metadata"
+}
+
+class SourceException(message: String) : Exception(message)
+
+/** Reads provider and metadata files. The format is described in docs/SOURCES.md. */
+object SourceFormat {
+    private const val MAX_SHOWS = 5000
+
+    fun hash(s: String): String = MessageDigest.getInstance("SHA-1").digest(s.toByteArray()).joinToString("") { "%02x".format(it) }.take(12)
+
+    private fun text(o: JSONObject, vararg names: String): String? =
+        names.firstNotNullOfOrNull { n -> if (o.isNull(n)) null else o.opt(n)?.let { if (it is String || it is Number) it.toString().trim() else null }?.takeIf { it.isNotEmpty() } }
+
+    /** Web links only. Links can be relative to the source file. */
+    private fun link(value: String?, base: String): String? {
+        if (value == null) return null
+        val full = if (value.contains("://")) value
+        else if (base.startsWith("http")) runCatching { URL(URL(base), value).toString() }.getOrNull() ?: return null
+        else return null
+        val l = full.lowercase()
+        return full.takeIf { l.startsWith("https://") || l.startsWith("http://") }
+    }
+
+    private fun date(s: String?): Long? {
+        if (s == null) return null
+        runCatching { return java.time.OffsetDateTime.parse(s).toInstant().toEpochMilli() }
+        runCatching { return java.time.LocalDate.parse(s.take(10)).atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli() }
+        return FeedParser.parseDate(s)
+    }
+
+    fun parse(raw: String, sourceUrl: String): ParsedSource {
+        val root: Any = try {
+            JSONTokener(raw.removePrefix("﻿")).nextValue()
+        } catch (e: JSONException) {
+            throw SourceException("The file is not valid JSON.")
+        }
+        val head = root as? JSONObject
+        // Also accepts a bare list of shows
+        val list = (root as? JSONArray) ?: head?.optJSONArray("shows") ?: head?.optJSONArray("podcasts")
+            ?: throw SourceException("The file has no \"shows\" list.")
+        val type = when (head?.optString("type")?.lowercase()) {
+            null, "", "provider" -> "provider"
+            "metadata" -> "metadata"
+            else -> throw SourceException("\"type\" must be \"provider\" or \"metadata\".")
+        }
+        if (list.length() > MAX_SHOWS) throw SourceException("The file has more than $MAX_SHOWS shows.")
+        val fallback = if (sourceUrl.startsWith("http")) runCatching { URL(sourceUrl).host }.getOrNull() else null
+        val shows = mutableListOf<SourceShow>()
+        var skipped = 0
+        for (i in 0 until list.length()) {
+            val found: SourceShow? = when (val item = list.opt(i)) {
+                // A plain link to a feed is enough in a provider
+                is String -> link(item.trim(), sourceUrl)?.let {
+                    SourceShow(it, null, it, null, null, null, null, null, null, null, emptyList())
+                }
+                is JSONObject -> readShow(item, type, sourceUrl)
+                else -> null
+            }
+            if (found == null) skipped++ else shows += found
+        }
+        if (shows.isEmpty()) throw SourceException("No usable shows were found in the file.")
+        return ParsedSource(type, head?.let { text(it, "name", "title") } ?: fallback ?: "My source", head?.let { text(it, "author") }, shows.distinctBy { it.key }, skipped)
+    }
+
+    private fun readShow(o: JSONObject, type: String, sourceUrl: String): SourceShow? {
+        val feed = link(text(o, "feed", "rss", "feedUrl"), sourceUrl)
+        val id = text(o, "id")
+        val title = text(o, "title", "name")
+        val image = link(text(o, "image", "artwork", "cover"), sourceUrl)
+        val audiobook = when (text(o, "kind")?.lowercase()) { "audiobook" -> true; "podcast" -> false; else -> null }
+        val author = text(o, "author")
+        if (type == "metadata") {
+            if (feed == null && id == null) return null
+            return SourceShow(feed ?: "id:$id", id, feed, title, author, image, text(o, "description"), text(o, "category"), text(o, "language"), audiobook, emptyList())
+        }
+        val key = feed ?: ("source:" + hash(sourceUrl) + ":" + (id ?: title?.let { hash(it) } ?: return null))
+        val parsed = if (feed != null) emptyList() else readEpisodes(o.optJSONArray("episodes"), key, title ?: "Podcast", image, sourceUrl)
+        if (feed == null && parsed.isEmpty()) return null
+        // The app wants the newest episode first. Audiobooks are written from chapter one in the file.
+        val ordered = when {
+            audiobook == true -> parsed.reversed()
+            parsed.all { it.pubDate != null } -> parsed.sortedByDescending { it.pubDate }
+            else -> parsed
+        }
+        return SourceShow(key, id, feed, title, author, image, text(o, "description"), text(o, "category"), text(o, "language"), audiobook, ordered)
+    }
+
+    private fun readEpisodes(list: JSONArray?, key: String, show: String, image: String?, sourceUrl: String): List<Episode> {
+        if (list == null) return emptyList()
+        return list.objects().mapIndexedNotNull { i, e ->
+            val audio = link(text(e, "audio", "url", "audioUrl"), sourceUrl) ?: return@mapIndexedNotNull null
+            Episode(
+                id = key + "#" + (text(e, "id") ?: hash(audio)),
+                podcastFeed = key, podcastTitle = show,
+                title = text(e, "title", "name") ?: "Episode ${i + 1}",
+                summary = stripHtml(text(e, "description")),
+                audioUrl = audio,
+                pubDate = date(text(e, "date", "published")),
+                duration = FeedParser.parseDuration(text(e, "duration")),
+                artworkUrl = link(text(e, "image"), sourceUrl) ?: image,
+            )
+        }.distinctBy { it.id }
+    }
+}
+
+/**
+ * Sources that the user has added: JSON files that bring podcasts into the app.
+ * A provider lists shows, with a feed or with direct audio links. A metadata file improves covers, titles and descriptions.
+ * They are stored on the phone only and are never sent anywhere.
+ */
+object Sources {
+    private const val MAX_BYTES = 8 * 1024 * 1024
+    private const val MAX_AGE = 6 * 3600_000L
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private lateinit var dir: File
+
+    val list = mutableStateListOf<Source>()
+    var isBusy by mutableStateOf(false)
+        private set
+
+    private val metadata by derivedStateOf {
+        val map = HashMap<String, SourceShow>()
+        list.filter { it.enabled && it.isMetadata }.forEach { s ->
+            s.parsed.shows.forEach { show ->
+                show.feed?.let { map.putIfAbsent(it.lowercase(), show) }
+                show.id?.let { map.putIfAbsent("id:$it", show) }
+            }
+        }
+        map
+    }
+
+    private val provided by derivedStateOf {
+        val map = LinkedHashMap<String, SourceShow>()
+        list.filter { it.enabled && !it.isMetadata }.forEach { s -> s.parsed.shows.forEach { map.putIfAbsent(it.key, it) } }
+        map
+    }
+
+    /** All shows from the providers, with metadata applied */
+    val podcasts: List<Podcast> by derivedStateOf { provided.values.map { withMetadata(it.toPodcast()) } }
+
+    fun withMetadata(p: Podcast): Podcast {
+        if (metadata.isEmpty()) return p
+        val show = metadata[p.feedUrl.lowercase()] ?: provided[p.feedUrl]?.id?.let { metadata["id:$it"] } ?: return p
+        return show.dress(p)
+    }
+
+    /** Used when a feed has been read: the provider's details first, then the metadata files */
+    fun dress(p: Podcast): Podcast {
+        val own = provided[p.feedUrl]
+        return withMetadata(if (own != null && p.catalogId == null) own.dress(p) else p)
+    }
+
+    /** Shows that have their episodes in the source file have no feed to fetch */
+    fun result(key: String): FeedParser.Result? {
+        if (!key.startsWith("source:")) return null
+        val show = provided[key] ?: throw FeedParser.FeedException("The source for this show is turned off or removed.")
+        return FeedParser.Result(withMetadata(show.toPodcast()), show.episodes)
+    }
+
+    fun open(context: Context) {
+        dir = File(context.filesDir, "sources").apply { mkdirs() }
+        dir.listFiles { f -> f.name.endsWith(".json") }?.sortedBy { it.lastModified() }?.forEach { f ->
+            runCatching {
+                val o = JSONObject(f.readText())
+                val url = o.getString("url")
+                val raw = o.getString("raw")
+                list += Source(url, o.optBoolean("enabled", true), o.optLong("updatedAt"), raw, SourceFormat.parse(raw, url))
+            }
+        }
+    }
+
+    private fun file(url: String) = File(dir, SourceFormat.hash(url) + ".json")
+
+    private suspend fun store(s: Source) = withContext(Dispatchers.IO) {
+        val o = JSONObject().put("url", s.url).put("enabled", s.enabled).put("updatedAt", s.updatedAt).put("raw", s.raw)
+        val tmp = File(dir, "source.tmp")
+        tmp.writeText(o.toString())
+        tmp.renameTo(file(s.url))
+    }
+
+    /** Fixes common links: adds https and turns a GitHub page into the raw file */
+    fun normalize(input: String): String {
+        var s = input.trim()
+        if (!s.lowercase().startsWith("http")) s = "https://$s"
+        Regex("""^https?://github\.com/([^/]+)/([^/]+)/(?:blob|raw)/(.+)$""").find(s)?.let { m ->
+            s = "https://raw.githubusercontent.com/${m.groupValues[1]}/${m.groupValues[2]}/${m.groupValues[3].substringBefore('?')}"
+        }
+        return s
+    }
+
+    private suspend fun download(url: String): String {
+        val data = try {
+            Net.request(url, headers = mapOf("Accept" to "application/json, text/plain, */*"))
+        } catch (e: HttpException) {
+            throw SourceException(if (e.status == 404) "The file was not found (404). Check the link." else "The server answered with an error (${e.status}).")
+        } catch (e: java.net.UnknownHostException) {
+            throw SourceException("Can't find that address. Check the link and your connection.")
+        } catch (e: java.io.IOException) {
+            throw SourceException("Can't reach the link. Check your connection.")
+        }
+        if (data.size > MAX_BYTES) throw SourceException("The file is too big (more than 8 MB).")
+        return String(data, Charsets.UTF_8)
+    }
+
+    suspend fun addLink(input: String): Source {
+        val url = normalize(input)
+        if (list.any { it.url.equals(url, ignoreCase = true) }) throw SourceException("You have already added this source.")
+        isBusy = true
+        try {
+            return put(url, download(url))
+        } finally {
+            isBusy = false
+        }
+    }
+
+    suspend fun addFile(data: ByteArray): Source {
+        if (data.size > MAX_BYTES) throw SourceException("The file is too big (more than 8 MB).")
+        val raw = String(data, Charsets.UTF_8)
+        val url = "file:" + SourceFormat.hash(raw)
+        if (list.any { it.url == url }) throw SourceException("You have already added this source.")
+        return put(url, raw)
+    }
+
+    private suspend fun put(url: String, raw: String): Source {
+        val parsed = withContext(Dispatchers.Default) { SourceFormat.parse(raw, url) }
+        val s = Source(url, true, System.currentTimeMillis(), raw, parsed)
+        store(s)
+        list += s
+        EartideApp.library.applySources()
+        return s
+    }
+
+    private fun replace(s: Source) {
+        val i = list.indexOfFirst { it.url == s.url }
+        if (i >= 0) list[i] = s
+    }
+
+    fun setEnabled(s: Source, on: Boolean) {
+        val new = s.copy(enabled = on)
+        replace(new)
+        scope.launch {
+            store(new)
+            changed(new)
+        }
+    }
+
+    fun remove(s: Source) {
+        list.removeAll { it.url == s.url }
+        file(s.url).delete()
+        scope.launch { changed(s) }
+    }
+
+    /** Podcasts you follow get their own titles and covers back when a metadata file goes away */
+    private suspend fun changed(s: Source) {
+        if (s.isMetadata) EartideApp.library.reloadDetails()
+        EartideApp.library.applySources()
+    }
+
+    /** Fetches the links again. Returns how many that failed. */
+    suspend fun refresh(force: Boolean = false): Int {
+        if (isBusy) return 0
+        val now = System.currentTimeMillis()
+        val due = list.filter { !it.isFile && it.enabled && (force || now - it.updatedAt > MAX_AGE) }
+        if (due.isEmpty()) return 0
+        isBusy = true
+        var failed = 0
+        try {
+            for (s in due) {
+                try {
+                    val raw = download(s.url)
+                    val parsed = withContext(Dispatchers.Default) { SourceFormat.parse(raw, s.url) }
+                    // The user may have turned it off or removed it while it was loading
+                    val now2 = list.firstOrNull { it.url == s.url } ?: continue
+                    val new = now2.copy(raw = raw, parsed = parsed, updatedAt = System.currentTimeMillis(), error = null)
+                    replace(new)
+                    store(new)
+                } catch (e: SourceException) {
+                    failed++
+                    list.firstOrNull { it.url == s.url }?.let { replace(it.copy(error = e.message)) }
+                }
+            }
+        } finally {
+            isBusy = false
+        }
+        EartideApp.library.applySources()
+        return failed
+    }
+}

@@ -181,7 +181,8 @@ class Library(private val context: Context, private val prefs: Prefs) {
         save()
     }
 
-    suspend fun refresh(p: Podcast): FeedParser.Result? {
+    /** fresh = use the title and category from the feed instead of the ones that are saved */
+    suspend fun refresh(p: Podcast, fresh: Boolean = false): FeedParser.Result? {
         return try {
             val r = FeedParser.fetch(p.feedUrl)
             episodesByFeed[p.feedUrl] = r.episodes
@@ -192,18 +193,35 @@ class Library(private val context: Context, private val prefs: Prefs) {
             val i = subscriptions.indexOfFirst { it.feedUrl == p.feedUrl }
             if (i >= 0) {
                 val old = subscriptions[i]
-                subscriptions[i] = r.podcast.copy(
-                    title = old.title.ifEmpty { r.podcast.title },
+                subscriptions[i] = Sources.dress(r.podcast.copy(
+                    feedUrl = old.feedUrl,
+                    title = if (fresh) r.podcast.title else old.title.ifEmpty { r.podcast.title },
                     artworkUrl = r.podcast.artworkUrl ?: old.artworkUrl,
-                    category = old.category ?: r.podcast.category,
+                    category = if (fresh) r.podcast.category else old.category ?: r.podcast.category,
                     catalogId = old.catalogId,
-                )
+                ))
             }
             save()
             r
         } catch (_: Exception) {
             null
         }
+    }
+
+    /** Puts details from the user's sources on the shows you follow */
+    fun applySources() {
+        var changed = false
+        for (i in subscriptions.indices) {
+            val new = Sources.dress(subscriptions[i])
+            if (new != subscriptions[i]) { subscriptions[i] = new; changed = true }
+        }
+        if (changed) save()
+    }
+
+    suspend fun reloadDetails() {
+        subscriptions.toList().filter { it.catalogId == null }.forEach { refresh(it, fresh = true) }
+        EartideApp.catalog.load()
+        syncWithCatalog(EartideApp.catalog.all.toList())
     }
 
     suspend fun refreshAll() {

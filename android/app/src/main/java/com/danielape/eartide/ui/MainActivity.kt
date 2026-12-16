@@ -101,6 +101,7 @@ sealed interface Route {
     data object Settings : Route
     data object AppSettings : Route
     data object Appearance : Route
+    data object Sources : Route
     data object About : Route
     data class Info(val kind: String) : Route
     data object Login : Route
@@ -155,6 +156,7 @@ class MainActivity : ComponentActivity() {
             repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
                 while (true) {
                     EartideApp.catalog.load()
+                    com.danielape.eartide.Sources.refresh()
                     kotlinx.coroutines.delay(120_000)
                 }
             }
@@ -270,6 +272,7 @@ fun Root() {
                         is Route.AdminStats -> AdminStatsScreen()
                         is Route.AdminTrash -> AdminTrashScreen()
                         is Route.Appearance -> AppearanceScreen()
+                        is Route.Sources -> SourcesScreen()
                         is Route.About -> AboutScreen()
                         is Route.Info -> InfoScreen(r.kind)
                         is Route.LibPage -> LibraryPage(r.kind)

@@ -1,0 +1,8 @@
+{
+  "type": "metadata",
+  "name": "Better covers",
+  "shows": [
+    { "feed": "https://example.com/night-train/feed.xml", "image": "https://example.com/new-cover.jpg" },
+    { "id": "pinewood", "description": "A mystery in the deep woods.", "category": "Fiction" }
+  ]
+}

@@ -55,7 +55,6 @@ import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.VerifiedUser
-import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
@@ -155,19 +154,18 @@ fun ExploreScreen(books: Boolean = false) {
             all.isEmpty() && catalog.state == Catalog.State.LOADING -> item {
                 Box(Modifier.fillMaxWidth().padding(48.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = W.accent) }
             }
-            all.isEmpty() && !books && q.isEmpty() && !com.danielape.eartide.TopCharts.lists.isEmpty() -> item { TopChartsRow() }
-            all.isEmpty() && catalog.state == Catalog.State.ERROR -> item {
-                EmptyState(Icons.Rounded.WifiOff, "Kunde inte hämta poddarna", "Kontrollera internetanslutningen och försök igen.") {
-                    AccentButton("Försök igen") { catalog.loadAsync() }
+            all.isEmpty() && !books && q.isEmpty() && !com.danielape.eartide.TopCharts.lists.isEmpty() -> item {
+                Column {
+                    TopChartsRow()
+                    AccentButton("Add a source", Modifier.padding(start = 16.dp, top = 24.dp)) { Nav.push(Route.Sources) }
                 }
             }
-            all.isEmpty() && books -> item {
-                EmptyState(Icons.Rounded.AutoStories, "Ljudböcker kommer snart",
-                    "Här samlas ljudböcker att lyssna på. De första läggs till inom kort.")
-            }
             all.isEmpty() -> item {
-                EmptyState(Icons.Rounded.Explore, "Inga poddar än",
-                    if (catalog.isAdmin) "Lägg till den första i adminpanelen." else "Nya poddar dyker upp här snart.")
+                EmptyState(
+                    if (books) Icons.Rounded.AutoStories else Icons.Rounded.Explore,
+                    if (books) "No audiobooks yet" else "No podcasts yet",
+                    "Add a source with a link or a JSON file, and its shows appear here.",
+                ) { AccentButton("Add a source") { Nav.push(Route.Sources) } }
             }
             q.isNotEmpty() -> {
                 val hits = all.filter {

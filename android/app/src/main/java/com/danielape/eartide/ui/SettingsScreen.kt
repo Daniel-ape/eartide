@@ -14,6 +14,7 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.foundation.background
 import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.foundation.border
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -235,6 +236,7 @@ fun AppSettingsScreen(fullPage: Boolean = false) {
             if (open == null) item {
                 Group("Personalize") {
                     GroupLink("Appearance", Icons.Rounded.Palette, "Black or Dynamic theme") { Nav.push(Route.Appearance) }
+                    GroupLink("Sources", Icons.Rounded.Extension, "Add podcasts with a link or a file") { Nav.push(Route.Sources) }
                     GroupLink("Your podcasts", Icons.Rounded.LibraryMusic, "Refresh and export", last = true) { open = "Bibliotek" }
                 }
             }

@@ -1,0 +1,32 @@
+{
+  "type": "provider",
+  "name": "LibriVox test",
+  "shows": [
+    "https://librivox.org/rss/6940",
+    {
+      "id": "sunzi",
+      "kind": "audiobook",
+      "title": "Sunzi",
+      "author": "LibriVox",
+      "image": "https://archive.org/download/LibrivoxCdCoverArt17/artofwar_cn_1506.jpg",
+      "category": "History",
+      "episodes": [
+        {
+          "title": "始計第一",
+          "audio": "https://archive.org/download/art_of_war_chinese_1506_librivox/artofwar_01_sun_64kb.mp3",
+          "duration": "2:50"
+        },
+        {
+          "title": "作戰第二",
+          "audio": "https://archive.org/download/art_of_war_chinese_1506_librivox/artofwar_02_sun_64kb.mp3",
+          "duration": "2:26"
+        },
+        {
+          "title": "謀攻第三",
+          "audio": "https://archive.org/download/art_of_war_chinese_1506_librivox/artofwar_03_sun_64kb.mp3",
+          "duration": 179
+        }
+      ]
+    }
+  ]
+}

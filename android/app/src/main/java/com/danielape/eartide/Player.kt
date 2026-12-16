@@ -44,6 +44,7 @@ class EartideApp : Application(), coil.ImageLoaderFactory {
     override fun onCreate() {
         super.onCreate()
         prefs = Prefs(this)
+        Sources.open(this)
         library = Library(this, prefs)
         catalog = Catalog(this, prefs, library)
         player = PlayerController(this, prefs, library)

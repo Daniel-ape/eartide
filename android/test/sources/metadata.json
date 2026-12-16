@@ -1,0 +1,11 @@
+{
+  "type": "metadata",
+  "name": "Test metadata",
+  "shows": [
+    {
+      "id": "sunzi",
+      "title": "The Art of War",
+      "description": "Classic text on strategy."
+    }
+  ]
+}
