@@ -14,8 +14,21 @@ sleep 12
 
 shot() { sleep "${2:-2}"; adb exec-out screencap -p > "shots/$1.png"; }
 
+# Closes "... isn't responding" windows from the emulator's own apps
+clear_system_window() {
+  for _ in 1 2 3; do
+    adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
+    adb pull /sdcard/ui.xml /tmp/ui.xml >/dev/null 2>&1
+    grep -q "Close app" /tmp/ui.xml || return 0
+    if grep -q "Eartide isn" /tmp/ui.xml; then echo "FATAL: Eartide is not responding"; fi
+    tap "Close app" raw; sleep 3
+  done
+}
+
+MISSED=0
 # Taps the middle of the first element with exactly this text or description
 tap() {
+  [ "${2:-}" = raw ] || clear_system_window
   adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
   adb pull /sdcard/ui.xml /tmp/ui.xml >/dev/null 2>&1
   local xy
@@ -31,9 +44,10 @@ for node in re.findall(r"<node [^>]*>", open("/tmp/ui.xml", encoding="utf8").rea
         break
 PY
 )
-  if [ -n "$xy" ]; then adb shell input tap $xy; else echo "not found: $1"; fi
+  if [ -n "$xy" ]; then adb shell input tap $xy; else echo "not found: $1"; MISSED=$((MISSED + 1)); fi
 }
 
+clear_system_window
 shot 01-welcome
 tap "Get started"; shot 02-home 12
 tap "Podcasts"; shot 03-podcasts 8
@@ -70,3 +84,5 @@ if adb logcat -d | grep -A 30 "FATAL EXCEPTION" | grep -q $PKG; then
   adb logcat -d | grep -A 40 "FATAL EXCEPTION"
   exit 1
 fi
+
+if [ "$MISSED" -gt 3 ]; then echo "Too many buttons were missing ($MISSED)"; exit 1; fi
