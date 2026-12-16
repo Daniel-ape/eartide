@@ -203,7 +203,10 @@ struct RootView: View {
                 TabView(selection: $tab) {
                     ForEach(AppTab.allCases, id: \.self) { t in
                         Tab(t.title, systemImage: t.icon, value: t) {
-                            page(t).toolbarVisibility(.hidden, for: .tabBar)
+                            page(t)
+                                // Beside the player on a standing iPad there is only room for the phone layout
+                                .environment(\.horizontalSizeClass, showMenu ? .regular : .compact)
+                                .toolbarVisibility(.hidden, for: .tabBar)
                         }
                     }
                 }
