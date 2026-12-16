@@ -431,6 +431,7 @@ class PlayerController(private val context: Context, private val prefs: Prefs, p
         override fun onPlayerError(error: PlaybackException) {
             isPlaying = false
             isBuffering = false
+            android.util.Log.w("Playback", "${error.errorCodeName} ${current?.audioUrl}", error)
             EartideApp.toast("Avsnittet kunde inte spelas. Kontrollera anslutningen.")
         }
     }

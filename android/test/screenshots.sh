@@ -74,12 +74,16 @@ done
 shot 10-sources-added 1
 tap "Audiobooks"; shot 11-audiobooks-from-source 6
 tap "The Art of War"; shot 12-audiobook 6
-tap "Start listening"; shot 13-mini-player 8
+tap "Start listening"; shot 13-mini-player 20
+adb shell dumpsys media_session | grep -E "state=PlaybackState" | head -2
 tap "Follow"; sleep 3
+adb shell dumpsys media_session | grep -E "state=PlaybackState" | head -2
 tap "Home"; shot 14-home-dynamic 5
 tap "始計第一"; shot 15-player 6
 adb shell input keyevent KEYCODE_BACK; sleep 2
 tap "Podcasts"; shot 16-podcasts 5
+tap "Audiobooks"; shot 17-audiobooks-again 3
+adb logcat -d | grep -E "Playback|ExoPlayer|AudioFocus|AudioTrack" | grep -v "	at " | cut -c1-220 | tail -25
 
 adb logcat -d -s TopCharts:W | cut -c1-200 | grep -v "	at " | head -10
 

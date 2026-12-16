@@ -4,11 +4,15 @@ import android.content.Context
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -34,7 +38,7 @@ data class SourceShow(
     val episodes: List<Episode>,
 ) {
     fun toPodcast() = Podcast(
-        feedUrl = key, title = title ?: feed ?: "Podcast", author = author ?: "", artworkUrl = image,
+        feedUrl = key, title = title ?: feed?.let { f -> runCatching { URL(f).host.removePrefix("www.") }.getOrNull() } ?: "Podcast", author = author ?: "", artworkUrl = image,
         summary = description, category = category, language = language, kind = if (audiobook == true) "audiobook" else "podcast",
     )
 
@@ -197,7 +201,34 @@ object Sources {
     }
 
     /** All shows from the providers, with metadata applied */
-    val podcasts: List<Podcast> by derivedStateOf { provided.values.map { withMetadata(it.toPodcast()) } }
+    val podcasts: List<Podcast> by derivedStateOf {
+        provided.values.map { show ->
+            val found = details[show.key]
+            withMetadata(if (found != null) show.dress(found) else show.toPodcast())
+        }
+    }
+
+    /** Titles and covers read from the feed, for shows that are only a link in the source file */
+    private val details = mutableStateMapOf<String, Podcast>()
+    private val detailsFile get() = File(dir, "details.cache")
+    private var isFilling = false
+
+    private suspend fun fillDetails() {
+        if (isFilling) return
+        isFilling = true
+        try {
+            val missing = provided.values.filter { it.title == null && it.feed != null && it.key !in details }.map { it.key }
+            for (group in missing.chunked(6)) {
+                coroutineScope {
+                    group.map { key -> async { key to runCatching { FeedParser.fetch(key).podcast }.getOrNull() } }.awaitAll()
+                }.forEach { (key, p) -> if (p != null) details[key] = p.copy(feedUrl = key) }
+                val json = JSONArray().also { a -> details.values.forEach { a.put(it.toJson()) } }.toString()
+                withContext(Dispatchers.IO) { runCatching { detailsFile.writeText(json) } }
+            }
+        } finally {
+            isFilling = false
+        }
+    }
 
     fun withMetadata(p: Podcast): Podcast {
         if (metadata.isEmpty()) return p
@@ -215,11 +246,15 @@ object Sources {
     fun result(key: String): FeedParser.Result? {
         if (!key.startsWith("source:")) return null
         val show = provided[key] ?: throw FeedParser.FeedException("The source for this show is turned off or removed.")
-        return FeedParser.Result(withMetadata(show.toPodcast()), show.episodes)
+        val p = withMetadata(show.toPodcast())
+        return FeedParser.Result(p, show.episodes.map { it.copy(podcastTitle = p.title) })
     }
 
     fun open(context: Context) {
         dir = File(context.filesDir, "sources").apply { mkdirs() }
+        runCatching {
+            if (detailsFile.exists()) JSONArray(detailsFile.readText()).objects().forEach { o -> Podcast.fromJson(o).let { details[it.feedUrl] = it } }
+        }
         dir.listFiles { f -> f.name.endsWith(".json") }?.sortedBy { it.lastModified() }?.forEach { f ->
             runCatching {
                 val o = JSONObject(f.readText())
@@ -288,6 +323,7 @@ object Sources {
         store(s)
         list += s
         EartideApp.library.applySources()
+        scope.launch { fillDetails() }
         return s
     }
 
@@ -322,7 +358,10 @@ object Sources {
         if (isBusy) return 0
         val now = System.currentTimeMillis()
         val due = list.filter { !it.isFile && it.enabled && (force || now - it.updatedAt > MAX_AGE) }
-        if (due.isEmpty()) return 0
+        if (due.isEmpty()) {
+            scope.launch { fillDetails() }
+            return 0
+        }
         isBusy = true
         var failed = 0
         try {
@@ -344,6 +383,7 @@ object Sources {
             isBusy = false
         }
         EartideApp.library.applySources()
+        scope.launch { fillDetails() }
         return failed
     }
 }

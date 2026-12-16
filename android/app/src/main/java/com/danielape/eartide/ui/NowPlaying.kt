@@ -230,7 +230,8 @@ fun NowPlayingScreen() {
                 Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
                     SkipButton(prefs.skipBack, back = true) { player.skip(-prefs.skipBack) }
                     Box(Modifier.size(78.dp).clip(CircleShape).background(Color.White).pressable(haptic = true) { player.toggle() }, contentAlignment = Alignment.Center) {
-                        Icon(if (player.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (player.isPlaying) "Pausa" else "Spela",
+                        if (player.isBuffering) androidx.compose.material3.CircularProgressIndicator(Modifier.size(34.dp), color = Color.Black, strokeWidth = 3.dp)
+                        else Icon(if (player.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (player.isPlaying) "Pausa" else "Spela",
                             tint = Color.Black, modifier = Modifier.size(44.dp))
                     }
                     SkipButton(prefs.skipForward, back = false) { player.skip(prefs.skipForward) }

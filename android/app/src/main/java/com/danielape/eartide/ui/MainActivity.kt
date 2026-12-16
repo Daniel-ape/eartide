@@ -376,7 +376,8 @@ private fun MiniPlayer() {
                 Icon(Icons.Rounded.Forward30, "Framåt", tint = Color.White, modifier = Modifier.size(26.dp))
             }
             Box(Modifier.size(44.dp).pressable(haptic = true) { player.toggle() }, contentAlignment = Alignment.Center) {
-                Icon(if (player.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (player.isPlaying) "Pausa" else "Spela",
+                if (player.isBuffering) androidx.compose.material3.CircularProgressIndicator(Modifier.size(24.dp), color = Color.White, strokeWidth = 2.5.dp)
+                else Icon(if (player.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (player.isPlaying) "Pausa" else "Spela",
                     tint = Color.White, modifier = Modifier.size(32.dp))
             }
         }

@@ -224,7 +224,7 @@ fun CatalogRow(p: Podcast) {
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(p.title, fontWeight = FontWeight.Bold, fontSize = 17.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            val sub = listOfNotNull(p.author.takeIf { it.isNotBlank() }, Categories.name(p.category)).joinToString(" · ")
+            val sub = listOfNotNull(p.author.takeIf { it.isNotBlank() }, Categories.name(p.category)?.let { tr(it) }).joinToString(" · ")
             if (sub.isNotEmpty()) Text(sub, color = W.secondary, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         if (lib.isSubscribed(p.feedUrl)) {
@@ -295,7 +295,7 @@ private fun ChartRow(p: Podcast, last: Boolean, showFollow: Boolean = false, ran
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(p.title, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                val sub = listOfNotNull(p.author.takeIf { it.isNotBlank() }, Categories.name(p.category)).joinToString(" · ")
+                val sub = listOfNotNull(p.author.takeIf { it.isNotBlank() }, Categories.name(p.category)?.let { tr(it) }).joinToString(" · ")
                 if (sub.isNotEmpty()) Text(sub, color = W.secondary, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             if (showFollow) {

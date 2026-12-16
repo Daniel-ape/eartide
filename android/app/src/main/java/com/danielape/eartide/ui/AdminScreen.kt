@@ -341,7 +341,7 @@ fun AdminScreen() {
                     Column(Modifier.weight(1f)) {
                         Text(p.title, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                             color = if (p.hidden) W.secondary else Color.White)
-                        val sub = listOfNotNull(if (p.hidden) "Dold" else null, p.author.takeIf { it.isNotBlank() }, Categories.name(p.category)).joinToString(" · ")
+                        val sub = listOfNotNull(if (p.hidden) "Hidden" else null, p.author.takeIf { it.isNotBlank() }, Categories.name(p.category)?.let { tr(it) }).joinToString(" · ")
                         Text(sub, color = W.secondary, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     if (!selecting) {
