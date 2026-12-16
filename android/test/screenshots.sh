@@ -5,6 +5,9 @@ mkdir -p shots
 PKG=com.danielape.eartide
 adb install -r Eartide.apk
 adb shell pm grant $PKG android.permission.POST_NOTIFICATIONS || true
+# System windows such as "Pixel Launcher is not responding" must not cover the app
+adb shell settings put global hide_error_dialogs 1
+sleep 20
 adb logcat -c
 adb shell am start -n $PKG/.ui.MainActivity
 sleep 12
