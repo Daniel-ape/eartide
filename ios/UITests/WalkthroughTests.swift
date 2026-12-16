@@ -1,0 +1,166 @@
+import XCTest
+
+/// Walks through the app like a person would, and saves pictures on the Mac in /tmp/eartide-shots
+final class WalkthroughTests: XCTestCase {
+    private let app = XCUIApplication()
+    private let source = "https://raw.githubusercontent.com/Daniel-ape/eartide/main/android/test/sources/"
+    private var isPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
+
+    override func setUp() { continueAfterFailure = true }
+
+    private func shot(_ name: String) {
+        let dir = URL(fileURLWithPath: "/tmp/eartide-shots")
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: dir.appendingPathComponent((isPad ? "ipad-" : "iphone-") + name + ".png"))
+    }
+
+    private func open(_ tab: String) {
+        let button = isPad ? app.buttons["menu-" + tab] : app.tabBars.buttons[tab]
+        if !button.isHittable && !isPad { app.swipeDown(); sleep(1) }
+        button.tap()
+        sleep(1)
+    }
+
+    private func allowNotifications() {
+        let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow"]
+        if allow.waitForExistence(timeout: 4) { allow.tap() }
+    }
+
+    private func closePlayer() {
+        app.buttons["Close the player"].firstMatch.tap()
+        sleep(1)
+    }
+
+    private func isPlaying(_ message: String) {
+        let time = app.staticTexts["elapsed"].firstMatch
+        XCTAssertTrue(time.waitForExistence(timeout: 20), message)
+        var first = time.label
+        for _ in 0..<30 where first == "0:00" { sleep(1); first = time.label }
+        sleep(3)
+        XCTAssertNotEqual(time.label, first, message + ": the time does not move")
+        print("PLAYING \(message): \(first) -> \(time.label)")
+    }
+
+    func testWalkthrough() {
+        if isPad { XCUIDevice.shared.orientation = .landscapeLeft }
+        app.launch()
+        let start = app.buttons["Get started"]
+        XCTAssertTrue(start.waitForExistence(timeout: 20))
+        sleep(1)
+        shot("01-welcome")
+        start.tap()
+        sleep(12)
+        shot("02-home-empty")
+
+        // Sources
+        openSettings()
+        shot("03-settings")
+        app.buttons["settings-Sources"].tap()
+        add(source + "missing.json")
+        XCTAssertTrue(app.staticTexts["The file was not found (404). Check the link."].waitForExistence(timeout: 20))
+        add(source + "provider.json")
+        XCTAssertTrue(app.staticTexts["LibriVox test"].waitForExistence(timeout: 30))
+        add(source + "metadata.json")
+        XCTAssertTrue(app.staticTexts["Test metadata"].waitForExistence(timeout: 30))
+        shot("04-sources")
+        closeSettings()
+
+        open("Audiobooks")
+        sleep(6)
+        shot("05-audiobooks")
+        let book = app.staticTexts["The Art of War"].firstMatch
+        XCTAssertTrue(book.waitForExistence(timeout: 10), "The metadata file should rename the audiobook")
+        if book.exists { book.tap(); sleep(4); shot("06-audiobook") }
+
+        // Top chart: follow two shows
+        open("Podcasts")
+        sleep(3)
+        shot("07-podcasts")
+        for i in 0..<3 {
+            if i > 0 { open("Podcasts") }
+            let chart = app.staticTexts["Top 50 in the US"].firstMatch
+            if !chart.waitForExistence(timeout: 40) { XCTFail("No top charts"); break }
+            if !chart.isHittable { app.swipeUp() }
+            chart.tap()
+            sleep(3)
+            if i == 0 { shot("08-chart") }
+            let row = app.buttons["chart-\(i + 1)"].firstMatch
+            guard row.waitForExistence(timeout: 10) else { XCTFail("No shows in the chart"); break }
+            row.tap()
+            let follow = app.buttons["follow-show"]
+            XCTAssertTrue(follow.waitForExistence(timeout: 10))
+            sleep(5)
+            follow.tap()
+            allowNotifications()
+            sleep(2)
+            if i == 0 { shot("09-show") }
+            back(); back()
+        }
+
+        open("Home")
+        sleep(8)
+        shot("10-home")
+        let pick = app.buttons["pick-60"]
+        XCTAssertTrue(pick.waitForExistence(timeout: 10))
+        pick.tap()
+        isPlaying("How long do you have")
+        sleep(4)
+        shot("11-player")
+        closePlayer()
+        sleep(2)
+        shot("12-home-playing")
+        app.swipeUp()
+        sleep(2)
+        shot("13-home-scrolled")
+        app.swipeDown()
+
+        // Dynamic theme
+        openSettings()
+        app.buttons["settings-Appearance"].tap()
+        sleep(1)
+        app.buttons["Dynamic"].tap()
+        sleep(3)
+        shot("14-appearance")
+        closeSettings()
+        open("Library")
+        shot("15-library")
+        open("Home")
+        shot("16-home-dynamic")
+
+        // An audiobook from the provider that is only a feed link
+        open("Audiobooks")
+        sleep(2)
+        shot("17-audiobooks-dynamic")
+        if isPad {
+            XCUIDevice.shared.orientation = .portrait
+            sleep(3)
+            shot("18-portrait")
+        }
+        XCTAssertEqual(app.state, .runningForeground)
+    }
+
+    private func openSettings() {
+        if isPad { app.buttons["menu-Settings"].tap() } else { app.buttons["Settings"].firstMatch.tap() }
+        sleep(1)
+    }
+
+    private func back() {
+        app.navigationBars.buttons.firstMatch.tap()
+        sleep(1)
+    }
+
+    private func closeSettings() { back(); back() }
+
+    private func add(_ link: String) {
+        let field = app.textFields["source-link"]
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        field.tap()
+        if let old = field.value as? String, old.hasPrefix("http"), !old.contains("example.com") {
+            field.press(forDuration: 1.2)
+            if app.menuItems["Select All"].waitForExistence(timeout: 2) { app.menuItems["Select All"].tap() }
+            else { field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: old.count)) }
+        }
+        field.typeText(link + "\n")
+        sleep(1)
+    }
+}

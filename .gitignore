@@ -3,3 +3,8 @@ build/
 local.properties
 *.apk
 .DS_Store
+ios/*.xcodeproj/
+ios/Eartide/Info.plist
+ios/*.log
+Payload/
+*.ipa

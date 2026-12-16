@@ -1,0 +1,69 @@
+name: Build iPhone and iPad
+
+on:
+  push:
+    branches: [main]
+    paths: ["ios/**", ".github/workflows/ios.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  app:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - name: Make the Xcode project
+        working-directory: ios
+        run: brew install xcodegen >/dev/null && xcodegen generate
+      - name: Build
+        working-directory: ios
+        run: |
+          set -o pipefail
+          xcodebuild -project Eartide.xcodeproj -scheme Eartide -configuration Release -destination 'generic/platform=iOS' \
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build 2>&1 \
+            | tee build.log | grep -E "error:|BUILD" || { tail -40 build.log; exit 1; }
+      - name: Pack the app
+        working-directory: ios
+        run: |
+          APP=build/Build/Products/Release-iphoneos/Eartide.app
+          test -f "$APP/Eartide"
+          ls "$APP" "$APP/Frameworks" || true
+          mkdir Payload && cp -R "$APP" Payload/
+          zip -qry ../Eartide.ipa Payload
+      - name: Publish to the "latest" release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: Eartide (latest build)
+          body: |
+            Eartide.apk: open the file on an Android phone and install it.
+            Eartide.ipa: iPhone and iPad, not signed. Install it with Sideloadly.
+          files: Eartide.ipa
+          make_latest: true
+
+  test:
+    runs-on: macos-26
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        device: [iPhone, iPad]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Make the Xcode project
+        working-directory: ios
+        run: brew install xcodegen >/dev/null && xcodegen generate
+      - name: Test in the simulator
+        working-directory: ios
+        run: bash test.sh ${{ matrix.device }}
+      # Pictures and logs, in a branch of their own per device
+      - name: Save the result
+        if: always()
+        run: |
+          mkdir -p /tmp/eartide-shots && cd /tmp/eartide-shots
+          grep -E "error:|failed|passed|PLAYING|Failing|BUILD" $GITHUB_WORKSPACE/ios/test.log | sort -u | head -80 > result.txt || true
+          git init -q -b out && git add -A
+          git -c user.name="github-actions" -c user.email="github-actions@github.com" commit -qm "${{ matrix.device }}: ${{ github.sha }}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" out:screenshots-${{ matrix.device }}

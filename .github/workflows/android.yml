@@ -3,6 +3,7 @@ name: Build Android
 on:
   push:
     branches: [main]
+    paths-ignore: ["ios/**", ".github/workflows/ios.yml", "**.md"]
   workflow_dispatch:
 
 permissions:
@@ -36,7 +37,9 @@ jobs:
         with:
           tag_name: latest
           name: Eartide (latest build)
-          body: "Eartide.apk: open the file on an Android phone and install it."
+          body: |
+            Eartide.apk: open the file on an Android phone and install it.
+            Eartide.ipa: iPhone and iPad, not signed. Install it with Sideloadly.
           files: Eartide.apk
           make_latest: true
 
