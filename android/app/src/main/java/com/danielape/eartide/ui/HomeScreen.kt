@@ -212,6 +212,11 @@ private fun androidx.compose.foundation.lazy.LazyListScope.welcome() {
                 }
             }
         }
+        val books = EartideApp.catalog.audiobooks
+        if (books.isNotEmpty()) {
+            item { SectionHeader("Audiobooks", "Visa alla") { Nav.selectTab(2) } }
+            item { BookRow(books.take(12), "wb") }
+        }
         return
     }
     item { SectionHeader("Populärt i Eartide", "Visa alla", kind = "podcast") { Nav.selectTab(1) } }

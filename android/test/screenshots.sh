@@ -83,6 +83,20 @@ tap "始計第一"; shot 15-player 6
 adb shell input keyevent KEYCODE_BACK; sleep 2
 tap "Podcasts"; shot 16-podcasts 5
 tap "Audiobooks"; shot 17-audiobooks-again 3
+
+# A real podcast: the first one in the US chart, played for a while
+FIRST=$(curl -s https://raw.githubusercontent.com/Daniel-ape/eartide/charts/charts.json | python3 -c 'import json,sys; print(json.load(sys.stdin)["charts"]["us"][0]["t"])')
+echo "Testing with: $FIRST"
+tap "Home"; sleep 3
+tap "Top 50 in the US"; shot 18-chart 4
+tap "$FIRST"; shot 19-podcast 10
+tap "Follow"; sleep 2
+tap "Play latest"; sleep 25
+adb shell dumpsys media_session | grep -E "state=PlaybackState" | head -1
+adb shell input keyevent KEYCODE_BACK; sleep 1; adb shell input keyevent KEYCODE_BACK; sleep 2
+tap "Home"; shot 20-home-following 4
+tap "30 min"; shot 21-player-real 15
+adb shell dumpsys media_session | grep -E "state=PlaybackState" | head -1
 adb logcat -d | grep -E "Playback|ExoPlayer|AudioFocus|AudioTrack" | grep -v "	at " | cut -c1-220 | tail -25
 
 adb logcat -d -s TopCharts:W | cut -c1-200 | grep -v "	at " | head -10
