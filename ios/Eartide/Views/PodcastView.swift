@@ -184,7 +184,7 @@ struct PodcastView: View {
             }
             .padding(.bottom, 20)
         }
-        .background(Theme.bg)
+        .background(ScreenBackground())
         .ignoresSafeArea(edges: .top)
         .scrollPosition($scrollPos)
         // När man har bläddrat förbi omslaget får knapparna en bakgrund och poddens namn,
@@ -291,7 +291,14 @@ struct PodcastView: View {
                             .filter { !$0.isEmpty }.joined(separator: ", "))
                         .font(.system(size: 14, weight: .medium))
                         .foregroundStyle(.white.opacity(0.7))
-                    if wide { buttons.padding(.top, 10) }
+                    if wide {
+                        // One row when there is room, otherwise smaller buttons
+                        ViewThatFits(in: .horizontal) {
+                            buttons(compact: false)
+                            buttons(compact: true)
+                        }
+                        .padding(.top, 10)
+                    }
                 }
                 .frame(maxWidth: .infinity, alignment: wide ? .leading : .center)
             }
@@ -304,14 +311,14 @@ struct PodcastView: View {
                 }
                 .frame(maxWidth: 260)
             }
-            if !wide { buttons }
+            if !wide { buttons(compact: false) }
         }
         .padding(.horizontal, wide ? 28 : 18)
         .padding(.top, wide ? 96 : 104)
         .padding(.bottom, 22)
         .frame(maxWidth: .infinity)
         .background {
-            LinearGradient(colors: [cover?.top ?? Theme.card2, Theme.bg], startPoint: .top, endPoint: .bottom)
+            LinearGradient(colors: [cover?.top ?? Theme.card2, (cover?.top ?? Theme.card2).opacity(0)], startPoint: .top, endPoint: .bottom)
         }
         .task(id: info.artworkURL) { cover = await coverPalette(info.artworkURL) }
 
@@ -322,7 +329,7 @@ struct PodcastView: View {
         }
     }
 
-    private var buttons: some View {
+    private func buttons(compact: Bool) -> some View {
         HStack(spacing: 10) {
             Button {
                 if let e = nextUp { player.play(e) }
@@ -331,6 +338,7 @@ struct PodcastView: View {
                     .font(.system(size: 17, weight: .bold))
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
+                    .fixedSize(horizontal: sizeClass == .regular, vertical: false)
                     .foregroundStyle(.black)
                     .padding(.horizontal, 20)
                     .frame(maxWidth: sizeClass == .regular ? nil : .infinity)
@@ -345,9 +353,13 @@ struct PodcastView: View {
             Button {
                 withAnimation(.spring(response: 0.35, dampingFraction: 0.6)) { library.toggleSubscription(info) }
             } label: {
-                Label(LocalizedStringKey(subscribed ? "Följer" : "Följ"), systemImage: subscribed ? "checkmark" : "plus")
+                Group {
+                    if compact { Image(systemName: subscribed ? "checkmark" : "plus") }
+                    else { Label(LocalizedStringKey(subscribed ? "Följer" : "Följ"), systemImage: subscribed ? "checkmark" : "plus") }
+                }
                     .font(.system(size: 17, weight: .semibold))
                     .lineLimit(1)
+                    .fixedSize()
                     .contentTransition(.symbolEffect(.replace))
                     .foregroundStyle(subscribed ? Theme.accent : .white)
                     .padding(.horizontal, 18)
@@ -355,6 +367,7 @@ struct PodcastView: View {
                     .background(Theme.card2, in: Capsule())
             }
             .buttonStyle(PressableStyle())
+            .accessibilityLabel(subscribed ? "Följer" : "Följ")
             .accessibilityIdentifier("follow-show")
 
             if let url = URL(string: info.feedURL), info.feedURL.hasPrefix("http") {
