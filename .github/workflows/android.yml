@@ -66,3 +66,12 @@ jobs:
         with:
           name: screenshots
           path: shots
+      # Keeps only the newest pictures, in a branch of their own
+      - name: Save pictures in the screenshots branch
+        if: always()
+        run: |
+          cd shots
+          git init -q -b screenshots
+          git add -A
+          git -c user.name="github-actions" -c user.email="github-actions@github.com" commit -qm "Screenshots of ${{ github.sha }}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" screenshots
