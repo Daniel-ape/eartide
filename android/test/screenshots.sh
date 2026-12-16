@@ -59,13 +59,17 @@ tap "Dynamic"; shot 08-appearance-dynamic 3
 
 adb shell input keyevent KEYCODE_BACK; sleep 2
 tap "Sources"; shot 09-sources-empty 3
-BASE="https://raw.githubusercontent.com/${GITHUB_REPOSITORY:-Daniel-ape/eartide}/${GITHUB_SHA:-main}/android/test/sources"
+BASE="https://raw.githubusercontent.com/${GITHUB_REPOSITORY:-Daniel-ape/eartide}/main/android/test/sources"
 hide_keyboard() { adb shell dumpsys input_method | grep -q "mInputShown=true" && adb shell input keyevent KEYCODE_BACK; sleep 1; }
 for f in provider metadata; do
   tap "Link to a source"; sleep 2
-  adb shell input text "$BASE/$f.json"; sleep 1
+  # Short pieces, because the emulator drops letters in long texts
+  echo "$BASE/$f.json" | fold -w 12 | while read -r part; do adb shell input text "$part" </dev/null; sleep 0.4; done
   hide_keyboard
-  tap "Add link"; sleep 7
+  tap "Add link"; sleep 1
+  grep -o 'class="android.widget.EditText"[^>]*' /tmp/ui.xml | head -1
+  grep -o 'text="https[^"]*"' /tmp/ui.xml | head -1
+  shot "09-$f" 6
 done
 shot 10-sources-added 1
 tap "Audiobooks"; shot 11-audiobooks-from-source 6
