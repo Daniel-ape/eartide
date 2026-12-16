@@ -144,15 +144,18 @@ struct PickCard: View {
     /// Finds an unplayed episode from the podcasts you follow that fits in the time you have
     private func pick(_ minutes: Int) -> Episode? {
         let target = Double(minutes) * 60
-        let fits: [(e: Episode, left: Double)] = library.subscriptions.filter { !$0.isAudiobook }
-            .flatMap { Array((library.episodesByFeed[$0.feedURL] ?? []).prefix(40)) }
-            .filter { !library.isPlayed($0) && $0.id != player.current?.id }
-            .compactMap { e in e.duration.map { (e, $0 - library.position(for: e)) } }
-            .filter { $0.1 > 60 && $0.1 <= target * 1.03 }
+        var fits: [(e: Episode, left: Double)] = []
+        for p in library.subscriptions where !p.isAudiobook {
+            for e in (library.episodesByFeed[p.feedURL] ?? []).prefix(40) {
+                guard let d = e.duration, !library.isPlayed(e), e.id != player.current?.id else { continue }
+                let left = d - library.position(for: e)
+                if left > 60 && left <= target * 1.03 { fits.append((e, left)) }
+            }
+        }
         let close = fits.filter { $0.left >= target * 0.6 }
-        let pool = close.isEmpty ? fits.sorted { $0.left > $1.left }.prefix(4)
-            : close.sorted { ($0.e.pubDate ?? .distantPast) > ($1.e.pubDate ?? .distantPast) }.prefix(12)
-        return pool.randomElement()?.e
+        if close.isEmpty { return fits.sorted { $0.left > $1.left }.prefix(4).randomElement()?.e }
+        let newest = close.sorted { ($0.e.pubDate ?? .distantPast) > ($1.e.pubDate ?? .distantPast) }
+        return newest.prefix(12).randomElement()?.e
     }
 }
 

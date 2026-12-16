@@ -22,6 +22,7 @@ struct PodcastView: View {
     @EnvironmentObject var catalog: CatalogService
     @Environment(\.dismiss) private var dismiss
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @State private var cover: Palette?
     @EnvironmentObject var player: Player
 
     private var listed: [Episode] {

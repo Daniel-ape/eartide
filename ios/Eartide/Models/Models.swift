@@ -123,6 +123,7 @@ enum Theme {
     static var bg: Color { Themes.shared.palette.bottom }
     static var card: Color { Themes.shared.palette.card }
     static var card2: Color { Themes.shared.palette.card2 }
+    static var mini: Color { Themes.shared.palette.mini }
     static var line: Color { Themes.shared.palette.line }
     static var secondary: Color { Themes.shared.palette.secondary }
 
