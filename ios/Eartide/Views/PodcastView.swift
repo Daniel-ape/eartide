@@ -488,7 +488,7 @@ struct EpisodeView: View {
                     }
                 }
 
-                Text(linkified((episode.summary ?? "").isEmpty ? "Ingen beskrivning." : (episode.summary ?? "")))
+                Text(linkified((episode.summary ?? "").isEmpty ? "No description." : (episode.summary ?? "")))
                     .font(.body)
                     .foregroundStyle(Color(white: 0.8))
                     .textSelection(.enabled)

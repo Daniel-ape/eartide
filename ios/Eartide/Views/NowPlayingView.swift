@@ -216,6 +216,8 @@ struct NowPlayingView: View {
                                         .contentTransition(.symbolEffect(.replace))
                                         .symbolEffect(.bounce, value: player.isPlaying)
                                         .font(.system(size: 32, weight: .bold))
+                                        .opacity(player.isBuffering ? 0 : 1)
+                                        .overlay { if player.isBuffering { ProgressView().controlSize(.large).tint(.black) } }
                                         .foregroundStyle(.black)
                                         .frame(width: 78, height: 78)
                                         .background(.white, in: Circle())
@@ -424,6 +426,8 @@ struct NowPlayingView: View {
                                     .contentTransition(.symbolEffect(.replace))
                                     .symbolEffect(.bounce, value: player.isPlaying)
                                     .font(.system(size: 32, weight: .bold))
+                                    .opacity(player.isBuffering ? 0 : 1)
+                                    .overlay { if player.isBuffering { ProgressView().controlSize(.large).tint(.black) } }
                                     .foregroundStyle(.black)
                                     .frame(width: 78, height: 78)
                                     .background(.white, in: Circle())

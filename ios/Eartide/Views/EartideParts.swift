@@ -129,7 +129,7 @@ struct PickCard: View {
                             .font(.system(size: 15, weight: .semibold))
                             .foregroundStyle(on ? Theme.onAccent : .white)
                             .frame(maxWidth: .infinity).frame(height: 44)
-                            .background(on ? Theme.accent : Theme.card2, in: Capsule())
+                            .background(on ? Theme.accent : Color.white.opacity(0.09), in: Capsule())
                     }
                     .buttonStyle(PressableStyle())
                     .accessibilityIdentifier("pick-\(m)")

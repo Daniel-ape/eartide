@@ -37,6 +37,7 @@ final class WalkthroughTests: XCTestCase {
         var first = time.label
         for _ in 0..<30 where first == "0:00" { sleep(1); first = time.label }
         sleep(3)
+        if time.label == first { print("PLAYING stuck, alert: \(app.alerts.staticTexts.allElementsBoundByIndex.map(\.label))") }
         XCTAssertNotEqual(time.label, first, message + ": the time does not move")
         print("PLAYING \(message): \(first) -> \(time.label)")
     }
@@ -117,13 +118,17 @@ final class WalkthroughTests: XCTestCase {
         // Dynamic theme
         openSettings()
         app.buttons["settings-Appearance"].tap()
-        sleep(1)
+        shot("13-appearance-black")
         app.buttons["Dynamic"].firstMatch.tap()
         sleep(3)
         shot("14-appearance")
         closeSettings()
         open("Library")
         shot("15-library")
+        app.staticTexts["Your listening"].firstMatch.tap()
+        sleep(2)
+        shot("15-listening")
+        back()
         open("Home")
         shot("16-home-dynamic")
 
@@ -137,7 +142,7 @@ final class WalkthroughTests: XCTestCase {
         sleep(3)
         play.tap()
         sleep(1)
-        if !isPad { app.staticTexts["Chapter 1"].firstMatch.tap() }
+        app.staticTexts["Chapter 1"].firstMatch.tap()
         isPlaying("Audiobook from a source")
         sleep(2)
         shot("18-audiobook-player")

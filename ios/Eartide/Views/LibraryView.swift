@@ -210,7 +210,7 @@ private struct LibraryTile: View {
                 .zoomSource(podcast.feedURL)
             Text(podcast.title).font(.subheadline.weight(.semibold)).foregroundStyle(.white).lineLimit(1)
                 .padding(.top, 5)
-            Text(n > 0 ? "\(n) ny\(n > 1 ? "a" : "") avsnitt" : podcast.author)
+            Text(verbatim: n > 0 ? (n == 1 ? "1 new episode" : "\(n) new episodes") : podcast.author)
                 .font(.caption)
                 .foregroundStyle(n > 0 ? Theme.accent : Theme.secondary)
                 .lineLimit(1)
@@ -290,14 +290,14 @@ struct PodcastListRow: View {
                 .zoomSource(podcast.feedURL)
             VStack(alignment: .leading, spacing: 2) {
                 Text(podcast.title).font(.body.weight(.bold)).lineLimit(2)
-                Text([podcast.author, count > 0 ? "\(count) avsnitt" : ""].filter { !$0.isEmpty }.joined(separator: " · "))
+                Text([podcast.author, count > 0 ? (count == 1 ? "1 episode" : "\(count) episodes") : ""].filter { !$0.isEmpty }.joined(separator: " · "))
                     .font(.footnote)
                     .foregroundStyle(Theme.secondary)
                     .lineLimit(1)
             }
             Spacer(minLength: 6)
             if n > 0 {
-                Text("\(n) ny\(n > 1 ? "a" : "")")
+                Text(verbatim: "\(n) new")
                     .font(.caption.weight(.heavy))
                     .foregroundStyle(Theme.accent)
                     .padding(.horizontal, 9)
