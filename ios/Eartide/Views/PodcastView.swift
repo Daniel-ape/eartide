@@ -63,6 +63,7 @@ struct PodcastView: View {
 
     private var playLabel: String {
         guard let e = nextUp else { return "Spela" }
+        if Sources.shared.isSample(podcast.feedURL) { return "Play sample" }
         if library.position(for: e) > 10 { return "Fortsätt" }
         if isBook { return episodes.allSatisfy({ !library.isPlayed($0) }) ? "Börja lyssna" : "Spela nästa kapitel" }
         return e.id == episodes.first?.id ? "Spela senaste" : "Spela nästa"
@@ -80,6 +81,29 @@ struct PodcastView: View {
         case ..<45: return "Varje månad"
         default: return "Ibland"
         }
+    }
+
+    /// A title that a search source knows about, perhaps without the whole sound
+    private var isItem: Bool { podcast.feedURL.hasPrefix("item:") }
+
+    private var itemInfo: some View {
+        VStack(spacing: 16) {
+            if episodes.isEmpty || Sources.shared.isSample(podcast.feedURL) {
+                Text(episodes.isEmpty ? "This source has information about the title, but no audio." : "This source only has a short sample.")
+                    .font(.system(size: 15)).foregroundStyle(Theme.secondary).multilineTextAlignment(.center)
+            } else if let e = episodes.first {
+                EpisodeRow(episode: e)
+            }
+            if let page = Sources.shared.page(podcast.feedURL) {
+                Link(destination: page) {
+                    Text(verbatim: "Open on " + (page.host()?.replacingOccurrences(of: "www.", with: "") ?? "the web"))
+                        .font(.system(size: 15, weight: .semibold)).foregroundStyle(.white)
+                        .padding(.horizontal, 18).frame(height: 44).background(Theme.card2, in: Capsule())
+                }
+            }
+        }
+        .padding(.horizontal, 28).padding(.vertical, 24)
+        .frame(maxWidth: .infinity)
     }
 
     private var bookProgress: Double {
@@ -105,7 +129,9 @@ struct PodcastView: View {
                 if tab == 1 {
                     aboutSection
                 } else {
-                if episodes.isEmpty {
+                if isItem && !loading {
+                    itemInfo
+                } else if episodes.isEmpty {
                     if loading {
                         SkeletonRows(count: 5).padding(.top, 12)
                     } else if failed {
@@ -286,7 +312,7 @@ struct PodcastView: View {
                             .multilineTextAlignment(wide ? .leading : .center)
                     }
                     Text([I18n.t(Theme.categoryName(info.category) ?? ""),
-                          episodes.isEmpty ? "" : I18n.t("\(episodes.count) \(isBook ? "kapitel" : "avsnitt")"),
+                          episodes.isEmpty || isItem ? "" : I18n.t("\(episodes.count) \(isBook ? "kapitel" : "avsnitt")"),
                           isBook ? "" : I18n.t(frequency ?? "")]
                             .filter { !$0.isEmpty }.joined(separator: ", "))
                         .font(.system(size: 14, weight: .medium))

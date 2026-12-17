@@ -14,6 +14,7 @@ enum AppInfo {
         ("What is saved on your device", "The shows you follow, where you are in an episode, your queue, liked and downloaded episodes, your history, your sources and your settings are saved only on your device. None of it is sent to us. If you delete the app, all of it is gone."),
         ("No ads and no tracking", "The app has no ads and no tools for analytics or tracking."),
         ("What the app gets from the internet", "The app gets episodes from the shows' own feeds, covers through the image service wsrv.nl, top charts from GitHub and Apple, the sources you have added, and the shared catalog if there is one. As with all internet traffic, those services can see your device's IP address."),
+        ("Sources with search", "If you add a source that can search, what you search for is sent to the service that the source uses. Lists from such a source are also loaded from that service."),
         ("Changes", "If the policy changes, this text is updated in the app. Last updated 16 December 2026.")
     ]
     static let terms: [(String, String)] = [

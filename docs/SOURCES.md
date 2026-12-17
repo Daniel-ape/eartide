@@ -6,12 +6,13 @@ In the app: **Settings > Sources**. Paste the link and tap **Add link**, or tap 
 
 Links are read again every six hours, so changes reach everyone who has added them. A file picked on the phone does not update by itself.
 
-There are two types:
+There are three types:
 
 | Type | What it does |
 |---|---|
 | `provider` | Brings podcasts and audiobooks into the app |
 | `metadata` | Improves shows that already exist: cover, title, author, description, category |
+| A search source | Asks another service: search, and lists with covers. It has `search` or `discover` instead of `type` |
 
 ## Provider
 
@@ -106,6 +107,57 @@ Point out a show with its `feed`, or with the `id` it has in a provider. Then wr
 ```
 
 If two metadata files change the same show, the one that was added first is used.
+
+## Search sources
+
+A search source is a recipe. It tells the app which address to ask, and which fields to read in the answer. The app then shows every list under Podcasts or Audiobooks, and uses the service when someone searches.
+
+```json
+{
+  "name": "Podcast search",
+  "search": {
+    "kind": "podcast",
+    "request": { "url": "https://itunes.apple.com/search?term={QUERY}&media=podcast&limit=25" },
+    "response": {
+      "type": "json",
+      "resultsPath": "results",
+      "mapping": {
+        "title": "collectionName",
+        "author": "artistName",
+        "cover": "artworkUrl600",
+        "feed": "feedUrl",
+        "genres": "primaryGenreName"
+      }
+    }
+  },
+  "discover": { "sections": [] },
+  "rateLimit": { "requestsPerMinute": 20, "retryAfterMs": 3000 }
+}
+```
+
+Every item in `discover.sections` has an `id`, a `title`, and the same `request` and `response` as above. `capabilities` can turn `search` or `discover` off.
+
+| Request | Meaning |
+|---|---|
+| `url` | `{QUERY}` is replaced with what the user types |
+| `method`, `headers`, `body`, `params` | Optional. `GET` is the default |
+| `timeout` | Milliseconds, 15000 by default |
+
+`resultsPath` points to the list in the answer, for example `data.items`. The values in `mapping` are field names. They can go deeper (`author.name`, `authors[0].name`) or be put together (`https://example.com/covers/{id}.jpg`).
+
+| Mapping | Meaning |
+|---|---|
+| `title` | Required |
+| `feed` | RSS link. The result becomes a normal podcast or audiobook that can be played |
+| `audio` | Link to one sound file with the whole title, when there is no feed |
+| `sample` | Link to a short sample |
+| `link` | Web page that the app can open |
+| `author`, `cover`, `description`, `genres`, `language`, `narrator`, `publisher`, `publishedYear`, `duration`, `kind` | Information that is shown |
+| `id`, `isbn`, `asin` | What identifies the title |
+
+A result without `feed` and `audio` gets a page with its information, but it can't be played. Services that only describe books, such as Apple's audiobook store, work like that. For them the app also plays the sample when the service has one.
+
+What the user searches for is sent to the service. Lists are loaded again after twelve hours. Torrent sources and services that answer with web pages are not supported.
 
 ## Good to know
 

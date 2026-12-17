@@ -20,7 +20,8 @@ struct HomeView: View {
         let pods = library.subscriptions.filter { !$0.isAudiobook }
         let bookFeeds = Set(library.subscriptions.filter(\.isAudiobook).map(\.feedURL))
         let latest = library.latestEpisodes.filter { !bookFeeds.contains($0.podcastFeed) }
-        let started = library.inProgress
+        // The one that plays now is already in the player
+        let started = Array(library.inProgress.filter { $0.id != player.current?.id }.prefix(8))
         ZoomStack(ns: zoomNS) {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
@@ -44,6 +45,7 @@ struct HomeView: View {
                         if !started.isEmpty { continueRow(started) }
                         welcome
                     } else {
+                        if sizeClass != .regular && !started.isEmpty { continueRow(started) }
                         if pods.count > 6 {
                             SectionHeader("Your podcasts", actionTitle: "Visa alla") { selectTab(.library) }
                         } else {
@@ -54,14 +56,13 @@ struct HomeView: View {
                         if sizeClass == .regular, let first = started.first {
                             HStack(spacing: 20) {
                                 PickCard()
-                                WideContinueCard(episode: first)
+                                HeroCard(episode: first)
                             }
                             .fixedSize(horizontal: false, vertical: true)
                             .padding(.horizontal, 16).padding(.top, 28)
                             if started.count > 1 { continueRow(Array(started.dropFirst())) }
                         } else {
                             PickCard().frame(maxWidth: 560).padding(.horizontal, 16).padding(.top, 28)
-                            if !started.isEmpty { continueRow(started) }
                         }
 
                         let new = fresh(latest)
@@ -143,10 +144,18 @@ struct HomeView: View {
         }
     }
 
-    @ViewBuilder
     private func continueRow(_ list: [Episode]) -> some View {
-        SectionHeader("Continue listening")
-        row { ForEach(list) { ContinueCard(episode: $0) } }
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 12) {
+                ForEach(list) { e in
+                    HeroCard(episode: e).containerRelativeFrame(.horizontal) { w, _ in w > 600 ? 380 : (list.count == 1 ? w : w * 0.9) }
+                }
+            }
+            .scrollTargetLayout()
+        }
+        .contentMargins(.horizontal, 16, for: .scrollContent)
+        .scrollTargetBehavior(.viewAligned)
+        .padding(.top, 20)
     }
 
     private func tiles(_ list: [Podcast]) -> some View {

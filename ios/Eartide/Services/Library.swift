@@ -117,9 +117,27 @@ final class Library: ObservableObject {
             subscriptions.removeAll { $0.feedURL == p.feedURL }
         } else {
             subscriptions.insert(p, at: 0)
+            Sources.shared.keep(p.feedURL)
             Task { await refresh(p) }
         }
         save()
+    }
+
+    /// Follows all podcasts in a list from another app. Returns how many that were new.
+    func importOPML(_ data: Data) -> Int {
+        var seen = Set(subscriptions.map(\.feedURL))
+        let new = OPMLParser.parse(data).map { Podcast(feedURL: FeedParser.normalize($0.1), title: $0.0, author: "") }.filter { seen.insert($0.feedURL).inserted }
+        guard !new.isEmpty else { return 0 }
+        subscriptions.insert(contentsOf: new, at: 0)
+        save()
+        Task {
+            for start in stride(from: 0, to: new.count, by: 6) {
+                await withTaskGroup(of: Void.self) { g in
+                    for p in new[start..<min(start + 6, new.count)] { g.addTask { _ = await self.refresh(p, fresh: true) } }
+                }
+            }
+        }
+        return new.count
     }
 
     /// Lägg till ett podcastflöde via RSS-länk. Returnerar podcasten om det lyckades.

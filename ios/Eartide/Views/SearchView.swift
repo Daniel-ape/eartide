@@ -9,6 +9,9 @@ struct SearchView: View {
     @State private var query = ""
     @ObservedObject private var charts = TopCharts.shared
     @State private var showAdmin = false
+    private let sources = Sources.shared
+    @State private var found: [Sources.Row] = []
+    @State private var isAsking = false
     @FocusState private var searching: Bool
     static let focusSearch = Notification.Name("eartideFocusSearch")
     /// true = fliken Ljudböcker (samma layout, men med ljudböckerna)
@@ -69,6 +72,18 @@ struct SearchView: View {
             .navigationDestination(for: DiscoverRoute.self) { DiscoverView(books: $0.books) }
             .onReceive(NotificationCenter.default.publisher(for: Self.focusSearch)) { _ in if !books { searching = true } }
             .task { await catalog.load(syncing: library) }
+            // Lists and search from sources that ask another service
+            .task(id: sources.list.map { $0.url + "\($0.enabled)" }) { await sources.loadRows() }
+            .task(id: trimmed) {
+                guard trimmed.count > 1, sources.hasSearch else { found = []; isAsking = false; return }
+                isAsking = true
+                try? await Task.sleep(for: .milliseconds(500))
+                if Task.isCancelled { return }
+                let rows = await sources.search(query.trimmingCharacters(in: .whitespaces), books: books)
+                if Task.isCancelled { return }
+                found = rows
+                isAsking = false
+            }
             .sheet(isPresented: $showAdmin) {
                 AdminView()
                     .environmentObject(catalog)
@@ -80,35 +95,56 @@ struct SearchView: View {
 
     @ViewBuilder
     private var content: some View {
-        if items.isEmpty {
-            if catalog.state == .loading {
-                SkeletonRows(count: 5).padding(.top, 16)
-            } else {
-                if !books { TopChartsRow() }
-                if books || charts.lists.isEmpty {
-                    EmptyState(icon: books ? "book.closed" : "dot.radiowaves.left.and.right", title: books ? "No audiobooks yet" : "No podcasts yet",
-                               text: "Add a source with a link or a JSON file, and its shows appear here.")
-                }
-                AddSourceButton().padding(.horizontal, 16).padding(.top, books || charts.lists.isEmpty ? 0 : 26)
-            }
+        let rows = sources.rows(books: books)
+        if !trimmed.isEmpty {
+            results
+        } else if !items.isEmpty {
+            browse
+        } else if !rows.isEmpty {
+            if !books { TopChartsRow() }
+            sourceRows(rows)
+        } else if catalog.state == .loading || (books && sources.isLoadingRows) {
+            SkeletonRows(count: 5).padding(.top, 16)
         } else {
-            if !trimmed.isEmpty {
-                let hits = items.filter {
-                    $0.title.lowercased().contains(trimmed) || $0.author.lowercased().contains(trimmed)
-                        || (Theme.categoryName($0.category) ?? "").lowercased().contains(trimmed)
+            if !books { TopChartsRow() }
+            if books || charts.lists.isEmpty {
+                EmptyState(icon: books ? "book.closed" : "dot.radiowaves.left.and.right", title: books ? "No audiobooks yet" : "No podcasts yet",
+                           text: "Add a source with a link or a JSON file, and its shows appear here.")
+            }
+            AddSourceButton().padding(.horizontal, 16).padding(.top, books || charts.lists.isEmpty ? 0 : 26)
+        }
+    }
+
+    @ViewBuilder
+    private var results: some View {
+        let hits = items.filter {
+            $0.title.lowercased().contains(trimmed) || $0.author.lowercased().contains(trimmed)
+                || (Theme.categoryName($0.category) ?? "").lowercased().contains(trimmed)
+        }
+        LazyVStack(alignment: .leading, spacing: 0) {
+            ForEach(hits) { p in NavigationLink(value: p) { CatalogRow(podcast: p) }.buttonStyle(PressableStyle()) }
+            ForEach(found) { row in
+                SectionHeader(row.title)
+                ForEach(row.podcasts) { p in NavigationLink(value: p) { CatalogRow(podcast: p) }.buttonStyle(PressableStyle()) }
+            }
+        }
+        .padding(.top, 8)
+        if isAsking {
+            ProgressView().controlSize(.large).frame(maxWidth: .infinity).padding(32)
+        } else if hits.isEmpty && found.isEmpty {
+            EmptyState(icon: "magnifyingglass", title: "Inga träffar", text: books ? "Inga ljudböcker matchar sökningen." : "Inga poddar matchar sökningen.")
+        }
+    }
+
+    /// Every list from a search source as a row of covers
+    private func sourceRows(_ rows: [Sources.Row]) -> some View {
+        ForEach(rows) { row in
+            SectionHeader(row.title)
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(alignment: .top, spacing: 12) {
+                    ForEach(row.podcasts) { p in NavigationLink(value: p) { PodcastTile(podcast: p) }.buttonStyle(PressableStyle()) }
                 }
-                if hits.isEmpty {
-                    EmptyState(icon: "magnifyingglass", title: "Inga träffar", text: books ? "Inga ljudböcker matchar sökningen." : "Inga poddar matchar sökningen.")
-                } else {
-                    LazyVStack(spacing: 0) {
-                        ForEach(hits) { p in
-                            NavigationLink(value: p) { CatalogRow(podcast: p) }.buttonStyle(PressableStyle())
-                        }
-                    }
-                    .padding(.top, 8)
-                }
-            } else {
-                browse
+                .padding(.horizontal, 16)
             }
         }
     }
@@ -150,6 +186,8 @@ struct SearchView: View {
 
         // Top charts from Apple Podcasts
         if !books { TopChartsRow() }
+
+        sourceRows(sources.rows(books: books))
 
         SectionHeader(books ? "Ljudböcker i Eartide" : "Poddar i Eartide")
             .task { if !books { await TopCharts.shared.refresh() } }

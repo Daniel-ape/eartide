@@ -212,6 +212,7 @@ struct AppSettingsView: View {
                     if library.isRefreshing { ProgressView() }
                 }
             }
+            OPMLImportButton { Label("Import from another app", systemImage: "square.and.arrow.down") }
             if !library.subscriptions.isEmpty {
                 ShareLink(item: OPMLDocument(xml: library.opmlString()), preview: SharePreview("Eartide-podcasts.opml")) {
                     HStack {

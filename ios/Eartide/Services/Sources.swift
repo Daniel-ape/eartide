@@ -3,7 +3,7 @@ import Foundation
 import Observation
 
 /// One show in a source file. Everything except an identifier can be missing.
-struct SourceShow {
+struct SourceShow: Codable {
     let key: String
     var id: String?
     var feed: String?
@@ -15,6 +15,10 @@ struct SourceShow {
     var language: String?
     var audiobook: Bool?
     var episodes: [Episode] = []
+    /// A web page about the show, from a search source
+    var link: String?
+    /// The only sound is a short sample
+    var isSample = false
 
     func toPodcast() -> Podcast {
         let host = feed.flatMap { URL(string: $0)?.host() }.map { $0.hasPrefix("www.") ? String($0.dropFirst(4)) : $0 }
@@ -42,6 +46,16 @@ struct ParsedSource {
     let author: String?
     let shows: [SourceShow]
     let skipped: Int
+    /// Set when the source asks another service instead of listing shows
+    var service: SourceService?
+
+    /// "3 shows" or "Search and 8 lists"
+    var contents: String {
+        guard let service else { return shows.count == 1 ? "1 show" : "\(shows.count) shows" }
+        let n = service.sections.count
+        if service.search == nil { return n == 1 ? "1 list" : "\(n) lists" }
+        return n == 0 ? "Search" : "Search and " + (n == 1 ? "1 list" : "\(n) lists")
+    }
 }
 
 struct Source: Identifiable {
@@ -106,9 +120,19 @@ enum SourceFormat {
         let clean = raw.hasPrefix("\u{FEFF}") ? String(raw.dropFirst()) : raw
         guard let root = try? JSONSerialization.jsonObject(with: Data(clean.utf8)) else { throw SourceError("The file is not valid JSON.") }
         let head = root as? [String: Any]
+        let host = url.hasPrefix("http") ? URL(string: url)?.host() : nil
+        if let head {
+            if ["torrent", "magnet", "usenet", "nzb"].contains((head["type"] as? String)?.lowercased() ?? "") {
+                throw SourceError("Eartide can't use torrent or download sources.")
+            }
+            if !(head["shows"] is [Any]), ServiceFormat.isService(head) {
+                return ParsedSource(type: "service", name: text(head, "name", "title") ?? host ?? "My source", author: text(head, "author"),
+                                    shows: [], skipped: 0, service: try ServiceFormat.parse(head))
+            }
+        }
         // Also accepts a bare list of shows
         guard let list = (root as? [Any]) ?? (head?["shows"] as? [Any]) ?? (head?["podcasts"] as? [Any]) else {
-            throw SourceError("The file has no \"shows\" list.")
+            throw SourceError("The file has no \"shows\", \"search\" or \"discover\".")
         }
         let type = (head?["type"] as? String)?.lowercased() ?? ""
         guard ["", "provider", "metadata"].contains(type) else { throw SourceError("\"type\" must be \"provider\" or \"metadata\".") }
@@ -128,7 +152,6 @@ enum SourceFormat {
             if seen.insert(found.key).inserted { shows.append(found) }
         }
         guard !shows.isEmpty else { throw SourceError("No usable shows were found in the file.") }
-        let host = url.hasPrefix("http") ? URL(string: url)?.host() : nil
         return ParsedSource(type: type == "metadata" ? type : "provider", name: head.flatMap { text($0, "name", "title") } ?? host ?? "My source",
                             author: head.flatMap { text($0, "author") }, shows: shows, skipped: skipped)
     }
@@ -180,7 +203,8 @@ enum SourceFormat {
 
 /// Sources that the user has added: JSON files that bring podcasts into the app.
 /// A provider lists shows, with a feed or with direct audio links. A metadata file improves covers, titles and descriptions.
-/// They are stored on the device only and are never sent anywhere.
+/// A search source asks another service, so what you search for is sent there.
+/// Sources are stored on the device only.
 @MainActor
 @Observable
 final class Sources {
@@ -208,6 +232,26 @@ final class Sources {
     }()
     private var detailsFile: URL { dir.appendingPathComponent("details.cache") }
 
+    struct Row: Identifiable {
+        let id: String
+        let title: String
+        let podcasts: [Podcast]
+    }
+    private struct Loaded: Codable {
+        let at: Date
+        let keys: [String]
+    }
+    private struct Saved: Codable {
+        let rows: [String: Loaded]
+        let items: [SourceShow]
+    }
+    /// What the services have answered: every list, and the details of every title in them
+    private var loaded: [String: Loaded] = [:]
+    private var items: [String: SourceShow] = [:]
+    @ObservationIgnored private var calls: [String: [Date]] = [:]
+    private(set) var isLoadingRows = false
+    private var itemsFile: URL { dir.appendingPathComponent("items.cache") }
+
     private struct Stored: Codable {
         let url: String
         let enabled: Bool
@@ -218,6 +262,10 @@ final class Sources {
     init() {
         if let d = try? Data(contentsOf: detailsFile), let l = try? JSONDecoder().decode([Podcast].self, from: d) {
             details = Dictionary(l.map { ($0.feedURL, $0) }, uniquingKeysWith: { a, _ in a })
+        }
+        if let d = try? Data(contentsOf: itemsFile), let saved = try? JSONDecoder().decode(Saved.self, from: d) {
+            loaded = saved.rows
+            items = Dictionary(saved.items.map { ($0.key, $0) }, uniquingKeysWith: { a, _ in a })
         }
         let files = (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.creationDateKey])) ?? []
         let dated = files.filter { $0.pathExtension == "json" }.map { ($0, (try? $0.resourceValues(forKeys: [.creationDateKey]))?.creationDate ?? .distantPast) }
@@ -283,10 +331,109 @@ final class Sources {
         return withMetadata(own.dress(p))
     }
 
+    // MARK: Search sources
+
+    var hasSearch: Bool { list.contains { $0.enabled && $0.parsed.service?.search != nil } }
+
+    /// The lists from search sources, with podcasts or audiobooks
+    func rows(books: Bool) -> [Row] {
+        list.filter(\.enabled).flatMap { s in
+            (s.parsed.service?.sections ?? []).compactMap { sec -> Row? in
+                let id = s.url + "#" + sec.id
+                let pods = (loaded[id]?.keys ?? []).compactMap { items[$0]?.toPodcast() }.filter { $0.isAudiobook == books }.map { withMetadata($0) }
+                return pods.isEmpty ? nil : Row(id: id, title: sec.title, podcasts: pods)
+            }
+        }
+    }
+
+    /// The web page for a title that this app can't play in full
+    func page(_ key: String) -> URL? { items[key]?.link.flatMap { URL(string: $0) } }
+    func isSample(_ key: String) -> Bool { items[key]?.isSample == true }
+
+    /// Keeps to the number of questions per minute that the source asks for
+    private func ask(_ s: Source, _ call: ServiceCall, _ query: String) async throws -> [SourceShow] {
+        guard let service = s.parsed.service else { return [] }
+        while true {
+            let recent = (calls[s.url] ?? []).filter { Date().timeIntervalSince($0) < 60 }
+            calls[s.url] = recent
+            guard recent.count >= service.perMinute, let first = recent.first else { break }
+            try await Task.sleep(for: .seconds(max(0.5, 60 - Date().timeIntervalSince(first))))
+        }
+        calls[s.url, default: []].append(Date())
+        guard let url = URL(string: call.address(query)) else { throw SourceError("That is not a link.") }
+        var req = URLRequest(url: url, timeoutInterval: call.timeout)
+        req.httpMethod = call.method
+        req.httpBody = call.payload(query).map { Data($0.utf8) }
+        call.headers.forEach { req.setValue($1, forHTTPHeaderField: $0) }
+        var (data, response) = try await URLSession.shared.data(for: req)
+        if (response as? HTTPURLResponse)?.statusCode == 429 {
+            try await Task.sleep(for: .seconds(service.retry))
+            (data, response) = try await URLSession.shared.data(for: req)
+        }
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard (200..<300).contains(status) else { throw SourceError("error \(status)") }
+        guard data.count <= Self.maxBytes else { throw SourceError("The answer is too big.") }
+        let answer = data
+        return try await Task.detached { try ServiceFormat.shows(answer, call: call, sourceURL: s.url) }.value
+    }
+
+    private func remember(_ shows: [SourceShow]) {
+        for s in shows where s.feed == nil || items[s.key] == nil { items[s.key] = s }
+    }
+
+    /// Loads the lists that are missing or older than twelve hours
+    func loadRows(force: Bool = false) async {
+        guard !isLoadingRows else { return }
+        isLoadingRows = true
+        defer { isLoadingRows = false }
+        for s in list where s.enabled {
+            let due = (s.parsed.service?.sections ?? []).filter { force || Date().timeIntervalSince(loaded[s.url + "#" + $0.id]?.at ?? .distantPast) > 12 * 3600 }
+            guard !due.isEmpty else { continue }
+            var failure: String?
+            for sec in due {
+                do {
+                    let shows = try await ask(s, sec.call, "")
+                    remember(shows)
+                    loaded[s.url + "#" + sec.id] = Loaded(at: Date(), keys: shows.map(\.key))
+                } catch {
+                    if Task.isCancelled { return }
+                    failure = "Some lists could not be loaded (\((error as? SourceError)?.message ?? "no answer"))."
+                }
+            }
+            if let i = list.firstIndex(where: { $0.url == s.url }) { list[i].error = failure }
+            saveItems()
+        }
+    }
+
+    /// Asks every search source. A source that does not answer is left out.
+    func search(_ query: String, books: Bool) async -> [Row] {
+        var out: [Row] = []
+        for s in list where s.enabled {
+            guard let call = s.parsed.service?.search, let shows = try? await ask(s, call, query) else { continue }
+            remember(shows)
+            let pods = shows.map { withMetadata($0.toPodcast()) }.filter { $0.isAudiobook == books }
+            if !pods.isEmpty { out.append(Row(id: s.url, title: s.parsed.name, podcasts: pods)) }
+        }
+        return out
+    }
+
+    /// Keeps titles that are in a list or in the library, so they open without internet
+    private func saveItems() {
+        var keep = Set(loaded.values.flatMap(\.keys))
+        library?.subscriptions.forEach { keep.insert($0.feedURL) }
+        library?.history.forEach { keep.insert($0.podcastFeed) }
+        let saved = Saved(rows: loaded, items: items.values.filter { keep.contains($0.key) })
+        let file = itemsFile
+        Task.detached(priority: .utility) { if let d = try? JSONEncoder().encode(saved) { try? d.write(to: file, options: .atomic) } }
+    }
+
+    /// Followed from a search: saved at once
+    func keep(_ key: String) { if items[key] != nil { saveItems() } }
+
     /// Shows that have their episodes in the source file have no feed to fetch
     func result(_ key: String) throws -> FeedParser.Result? {
-        guard key.hasPrefix("source:") else { return nil }
-        guard let show = provided[key] else { throw SourceError("The source for this show is turned off or removed.") }
+        guard key.hasPrefix("source:") || key.hasPrefix("item:") else { return nil }
+        guard let show = key.hasPrefix("item:") ? items[key] : provided[key] else { throw SourceError("The source for this show is turned off or removed.") }
         let p = withMetadata(show.toPodcast())
         return FeedParser.Result(podcast: p, episodes: show.episodes.map { e in
             var n = e
@@ -354,7 +501,10 @@ final class Sources {
         list.append(s)
         rebuild()
         library?.applySources()
-        Task { await fillDetails() }
+        Task {
+            await fillDetails()
+            await loadRows()
+        }
         return s
     }
 
@@ -367,6 +517,7 @@ final class Sources {
 
     func remove(_ s: Source) {
         list.removeAll { $0.url == s.url }
+        loaded = loaded.filter { !$0.key.hasPrefix(s.url + "#") }
         try? FileManager.default.removeItem(at: file(s.url))
         changed(s)
     }
@@ -378,6 +529,7 @@ final class Sources {
             if s.isMetadata { await library?.reloadDetails() }
             library?.applySources()
             await fillDetails()
+            await loadRows()
         }
     }
 

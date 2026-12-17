@@ -849,18 +849,7 @@ private struct Scrubber: View {
         GeometryReader { g in
             let w = max(g.size.width, 1)
             let f = total > 0 ? min(1, max(0, value / total)) : 0
-            let h: CGFloat = dragging ? 7 : 4
-            let knob: CGFloat = dragging ? 18 : 12
-            ZStack(alignment: .leading) {
-                Capsule().fill(Color.white.opacity(0.25))
-                    .frame(height: h)
-                Capsule().fill(Color.white)
-                    .frame(width: max(h, w * f), height: h)
-                Circle().fill(Color.white)
-                    .frame(width: knob, height: knob)
-                    .shadow(color: .black.opacity(0.3), radius: 3)
-                    .offset(x: min(max(0, w * f - knob / 2), w - knob))
-            }
+            WaveLine(fraction: f, color: .white, rest: .white.opacity(0.22), amplitude: 5, wavelength: 30, stroke: 5, knob: dragging ? 22 : 16)
             .frame(maxHeight: .infinity)
             .contentShape(Rectangle())
             .gesture(

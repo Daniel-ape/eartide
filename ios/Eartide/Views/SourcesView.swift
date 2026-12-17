@@ -85,7 +85,7 @@ struct SourcesView: View {
                         .accessibilityAddTraits(.isHeader)
                     ForEach(sources.list) { card($0) }
                 }
-                Text("Sources are made by other people. Only add ones you trust and that are allowed to share the audio.")
+                Text("Sources are made by other people. Only add ones you trust and that are allowed to share the audio. If a source can search, your search words are sent to its service.")
                     .font(.system(size: 13)).lineSpacing(3)
                     .foregroundStyle(Theme.secondary)
                     .padding(.horizontal, 4).padding(.top, 18)
@@ -104,6 +104,7 @@ struct SourcesView: View {
                     Button {
                         Task {
                             let failed = await sources.refresh(force: true)
+                            await sources.loadRows(force: true)
                             info = failed == 0 ? "Sources are up to date" : "\(failed) could not be refreshed"
                         }
                     } label: { Image(systemName: "arrow.clockwise") }
@@ -143,12 +144,10 @@ struct SourcesView: View {
             do {
                 let s = try await work()
                 link = ""
-                info = "Added \(s.parsed.name): \(shows(s))" + (s.parsed.skipped > 0 ? ", \(s.parsed.skipped) skipped" : "")
+                info = "Added \(s.parsed.name): \(s.parsed.contents.lowercased())" + (s.parsed.skipped > 0 ? ", \(s.parsed.skipped) skipped" : "")
             } catch { self.error = error.localizedDescription }
         }
     }
-
-    private func shows(_ s: Source) -> String { s.parsed.shows.count == 1 ? "1 show" : "\(s.parsed.shows.count) shows" }
 
     private func note(_ s: String, _ c: Color) -> some View {
         Text(verbatim: s).font(.system(size: 14)).foregroundStyle(c).padding(.horizontal, 4).padding(.top, 10)
@@ -156,13 +155,13 @@ struct SourcesView: View {
 
     private func card(_ s: Source) -> some View {
         HStack(spacing: 12) {
-            Image(systemName: s.isMetadata ? "wand.and.stars" : "dot.radiowaves.left.and.right")
+            Image(systemName: s.isMetadata ? "wand.and.stars" : s.parsed.service == nil ? "dot.radiowaves.left.and.right" : "magnifyingglass")
                 .font(.system(size: 20, weight: .medium))
                 .foregroundStyle(s.enabled ? Theme.accent : Theme.secondary)
                 .frame(width: 28)
             VStack(alignment: .leading, spacing: 2) {
                 Text(verbatim: s.parsed.name).font(.system(size: 16, weight: .semibold)).lineLimit(1)
-                Text(verbatim: (s.isMetadata ? "Metadata for " : "Provider, ") + shows(s)).font(.system(size: 13)).foregroundStyle(Theme.secondary)
+                Text(verbatim: (s.isMetadata ? "Metadata for " : s.parsed.service == nil ? "Provider, " : "") + s.parsed.contents).font(.system(size: 13)).foregroundStyle(Theme.secondary)
                 if let e = s.error { Text(verbatim: e).font(.system(size: 13)).foregroundStyle(warning).lineLimit(2) }
             }
             Spacer(minLength: 0)

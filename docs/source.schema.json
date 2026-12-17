@@ -2,77 +2,367 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "Eartide source",
   "type": "object",
-  "required": [
-    "type",
-    "shows"
-  ],
-  "properties": {
-    "type": {
-      "enum": [
-        "provider",
-        "metadata"
-      ]
-    },
-    "name": {
-      "type": "string"
-    },
-    "author": {
-      "type": "string"
-    }
-  },
   "if": {
-    "properties": {
-      "type": {
-        "const": "metadata"
+    "anyOf": [
+      {
+        "required": [
+          "search"
+        ]
+      },
+      {
+        "required": [
+          "discover"
+        ]
       }
-    }
+    ]
   },
   "then": {
     "properties": {
-      "shows": {
-        "type": "array",
-        "minItems": 1,
-        "items": {
-          "type": "object",
-          "properties": {
-            "id": {
-              "type": "string"
-            },
-            "title": {
-              "type": "string"
-            },
-            "author": {
-              "type": "string"
-            },
-            "description": {
-              "type": "string"
-            },
-            "feed": {
-              "type": "string"
-            },
-            "image": {
-              "type": "string"
-            },
-            "category": {
-              "type": "string"
-            },
-            "language": {
-              "type": "string"
-            },
-            "kind": {
-              "enum": [
-                "podcast",
-                "audiobook"
-              ]
-            },
-            "episodes": {
-              "type": "array",
-              "minItems": 1,
-              "items": {
+      "name": {
+        "type": "string"
+      },
+      "author": {
+        "type": "string"
+      },
+      "kind": {
+        "enum": [
+          "podcast",
+          "audiobook"
+        ]
+      },
+      "capabilities": {
+        "type": "object"
+      },
+      "search": {
+        "type": "object",
+        "required": [
+          "request",
+          "response"
+        ],
+        "properties": {
+          "kind": {
+            "enum": [
+              "podcast",
+              "audiobook"
+            ]
+          },
+          "request": {
+            "type": "object",
+            "required": [
+              "url"
+            ],
+            "properties": {
+              "url": {
+                "type": "string",
+                "pattern": "^https?://"
+              },
+              "method": {
+                "enum": [
+                  "GET",
+                  "POST"
+                ]
+              },
+              "headers": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                }
+              },
+              "params": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                }
+              },
+              "body": {
+                "type": [
+                  "string",
+                  "object"
+                ]
+              },
+              "timeout": {
+                "type": "number"
+              }
+            }
+          },
+          "response": {
+            "type": "object",
+            "required": [
+              "mapping"
+            ],
+            "properties": {
+              "type": {
+                "const": "json"
+              },
+              "resultsPath": {
+                "type": "string"
+              },
+              "mapping": {
                 "type": "object",
                 "required": [
-                  "audio"
+                  "title"
                 ],
+                "additionalProperties": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "discover": {
+        "type": "object",
+        "properties": {
+          "sections": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "request",
+                "response",
+                "title"
+              ],
+              "properties": {
+                "kind": {
+                  "enum": [
+                    "podcast",
+                    "audiobook"
+                  ]
+                },
+                "request": {
+                  "type": "object",
+                  "required": [
+                    "url"
+                  ],
+                  "properties": {
+                    "url": {
+                      "type": "string",
+                      "pattern": "^https?://"
+                    },
+                    "method": {
+                      "enum": [
+                        "GET",
+                        "POST"
+                      ]
+                    },
+                    "headers": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": [
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      }
+                    },
+                    "params": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": [
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      }
+                    },
+                    "body": {
+                      "type": [
+                        "string",
+                        "object"
+                      ]
+                    },
+                    "timeout": {
+                      "type": "number"
+                    }
+                  }
+                },
+                "response": {
+                  "type": "object",
+                  "required": [
+                    "mapping"
+                  ],
+                  "properties": {
+                    "type": {
+                      "const": "json"
+                    },
+                    "resultsPath": {
+                      "type": "string"
+                    },
+                    "mapping": {
+                      "type": "object",
+                      "required": [
+                        "title"
+                      ],
+                      "additionalProperties": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                },
+                "id": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "icon": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "rateLimit": {
+        "type": "object",
+        "properties": {
+          "requestsPerMinute": {
+            "type": "integer"
+          },
+          "retryAfterMs": {
+            "type": "integer"
+          }
+        }
+      }
+    }
+  },
+  "else": {
+    "required": [
+      "type",
+      "shows"
+    ],
+    "properties": {
+      "type": {
+        "enum": [
+          "provider",
+          "metadata"
+        ]
+      },
+      "name": {
+        "type": "string"
+      },
+      "author": {
+        "type": "string"
+      }
+    },
+    "if": {
+      "properties": {
+        "type": {
+          "const": "metadata"
+        }
+      }
+    },
+    "then": {
+      "properties": {
+        "shows": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "author": {
+                "type": "string"
+              },
+              "description": {
+                "type": "string"
+              },
+              "feed": {
+                "type": "string"
+              },
+              "image": {
+                "type": "string"
+              },
+              "category": {
+                "type": "string"
+              },
+              "language": {
+                "type": "string"
+              },
+              "kind": {
+                "enum": [
+                  "podcast",
+                  "audiobook"
+                ]
+              },
+              "episodes": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "audio"
+                  ],
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "audio": {
+                      "type": "string"
+                    },
+                    "description": {
+                      "type": "string"
+                    },
+                    "image": {
+                      "type": "string"
+                    },
+                    "date": {
+                      "type": "string"
+                    },
+                    "duration": {
+                      "type": [
+                        "string",
+                        "number"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "anyOf": [
+              {
+                "required": [
+                  "feed"
+                ]
+              },
+              {
+                "required": [
+                  "id"
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    "else": {
+      "properties": {
+        "shows": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "object",
                 "properties": {
                   "id": {
                     "type": "string"
@@ -80,145 +370,89 @@
                   "title": {
                     "type": "string"
                   },
-                  "audio": {
+                  "author": {
                     "type": "string"
                   },
                   "description": {
                     "type": "string"
                   },
+                  "feed": {
+                    "type": "string"
+                  },
                   "image": {
                     "type": "string"
                   },
-                  "date": {
+                  "category": {
                     "type": "string"
                   },
-                  "duration": {
-                    "type": [
-                      "string",
-                      "number"
+                  "language": {
+                    "type": "string"
+                  },
+                  "kind": {
+                    "enum": [
+                      "podcast",
+                      "audiobook"
                     ]
-                  }
-                }
-              }
-            }
-          },
-          "anyOf": [
-            {
-              "required": [
-                "feed"
-              ]
-            },
-            {
-              "required": [
-                "id"
-              ]
-            }
-          ]
-        }
-      }
-    }
-  },
-  "else": {
-    "properties": {
-      "shows": {
-        "type": "array",
-        "minItems": 1,
-        "items": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "object",
-              "properties": {
-                "id": {
-                  "type": "string"
-                },
-                "title": {
-                  "type": "string"
-                },
-                "author": {
-                  "type": "string"
-                },
-                "description": {
-                  "type": "string"
-                },
-                "feed": {
-                  "type": "string"
-                },
-                "image": {
-                  "type": "string"
-                },
-                "category": {
-                  "type": "string"
-                },
-                "language": {
-                  "type": "string"
-                },
-                "kind": {
-                  "enum": [
-                    "podcast",
-                    "audiobook"
-                  ]
-                },
-                "episodes": {
-                  "type": "array",
-                  "minItems": 1,
-                  "items": {
-                    "type": "object",
-                    "required": [
-                      "audio"
-                    ],
-                    "properties": {
-                      "id": {
-                        "type": "string"
-                      },
-                      "title": {
-                        "type": "string"
-                      },
-                      "audio": {
-                        "type": "string"
-                      },
-                      "description": {
-                        "type": "string"
-                      },
-                      "image": {
-                        "type": "string"
-                      },
-                      "date": {
-                        "type": "string"
-                      },
-                      "duration": {
-                        "type": [
-                          "string",
-                          "number"
-                        ]
+                  },
+                  "episodes": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "audio"
+                      ],
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "title": {
+                          "type": "string"
+                        },
+                        "audio": {
+                          "type": "string"
+                        },
+                        "description": {
+                          "type": "string"
+                        },
+                        "image": {
+                          "type": "string"
+                        },
+                        "date": {
+                          "type": "string"
+                        },
+                        "duration": {
+                          "type": [
+                            "string",
+                            "number"
+                          ]
+                        }
                       }
                     }
                   }
-                }
-              },
-              "anyOf": [
-                {
-                  "required": [
-                    "feed"
-                  ]
                 },
-                {
-                  "required": [
-                    "episodes",
-                    "title"
-                  ]
-                },
-                {
-                  "required": [
-                    "episodes",
-                    "id"
-                  ]
-                }
-              ]
-            }
-          ]
+                "anyOf": [
+                  {
+                    "required": [
+                      "feed"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "episodes",
+                      "title"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "episodes",
+                      "id"
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
         }
       }
     }

@@ -109,6 +109,39 @@ final class TopCharts: ObservableObject {
         }
     }
 
+    /// Topics on the welcome pages, and Apple's categories that belong to them
+    static let topics: [(name: String, categories: Set<String>)] = [
+        ("True crime", ["True Crime"]),
+        ("Comedy", ["Comedy", "Comedy Interviews", "Improv", "Stand-Up"]),
+        ("News", ["News", "Daily News", "Politics", "News Commentary", "Entertainment News", "Business News", "Government"]),
+        ("Society", ["Society & Culture", "Documentary", "Personal Journals", "Relationships", "Philosophy"]),
+        ("Sports", ["Sports", "Sport", "Football", "Soccer", "Hockey", "Cricket", "Rugby", "Golf", "Running", "Basketball", "Baseball", "Fantasy Sports"]),
+        ("History", ["History"]),
+        ("Business", ["Business", "Investing", "Entrepreneurship", "Careers", "Marketing", "Management"]),
+        ("Health", ["Health & Fitness", "Mental Health", "Self-Improvement", "Medicine", "Nutrition", "Fitness", "Sexuality"]),
+    ]
+
+    /// The chart for the user's country, filled up with the others in English
+    private var nearby: [Podcast] {
+        var seen = Set<String>()
+        let here = Locale.current.region?.identifier.lowercased() ?? "us"
+        return ([here] + ["us", "gb", "ca", "au"]).flatMap { lists[$0] ?? [] }.filter { seen.insert($0.feedURL).inserted }
+    }
+
+    func inTopic(_ name: String) -> [Podcast] {
+        guard let names = Self.topics.first(where: { $0.name == name })?.categories else { return [] }
+        return nearby.filter { names.contains($0.category ?? "") }
+    }
+
+    /// One from every topic at a time, so that all picked topics are seen at once
+    func suggestions(_ picked: Set<String>) -> [Podcast] {
+        if picked.isEmpty { return Array(nearby.prefix(24)) }
+        let found = Self.topics.map(\.name).filter { picked.contains($0) }.map { inTopic($0) }
+        var out: [Podcast] = []
+        for i in 0..<12 { for l in found where l.indices.contains(i) { out.append(l[i]) } }
+        return Array(out.prefix(24))
+    }
+
     static func title(for code: String) -> String {
         countries.first { $0.code == code }?.title ?? "Topplista"
     }

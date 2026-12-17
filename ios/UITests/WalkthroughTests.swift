@@ -47,9 +47,22 @@ final class WalkthroughTests: XCTestCase {
         app.launch()
         let start = app.buttons["Get started"]
         XCTAssertTrue(start.waitForExistence(timeout: 20))
-        sleep(1)
+        sleep(6)
         shot("01-welcome")
         start.tap()
+        sleep(2)
+        app.buttons["True crime"].firstMatch.tap()
+        app.buttons["History"].firstMatch.tap()
+        sleep(1)
+        shot("01b-topics")
+        app.buttons["Continue"].firstMatch.tap()
+        let first = app.buttons["suggestion-0"]
+        XCTAssertTrue(first.waitForExistence(timeout: 10), "No suggestions")
+        first.tap()
+        sleep(2)
+        shot("01c-shows")
+        app.buttons["Start with 1 show"].tap()
+        allowNotifications()
         sleep(12)
         shot("02-home-empty")
 
@@ -63,6 +76,9 @@ final class WalkthroughTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Eartide test"].waitForExistence(timeout: 30))
         add(source + "metadata.json")
         XCTAssertTrue(app.staticTexts["Test metadata"].waitForExistence(timeout: 30))
+        add(source + "search.json")
+        XCTAssertTrue(app.staticTexts["Search and 2 lists"].waitForExistence(timeout: 30))
+        sleep(8)
         shot("04-sources")
         closeSettings()
 
@@ -73,7 +89,25 @@ final class WalkthroughTests: XCTestCase {
         XCTAssertTrue(book.waitForExistence(timeout: 10), "The metadata file should rename the audiobook")
         if book.exists { book.tap(); sleep(4); shot("06-audiobook"); back() }
 
-        // Top chart: follow two shows
+        // A source that asks another service: lists, search and a page with a sample
+        XCTAssertTrue(app.staticTexts["Bästsäljare"].firstMatch.waitForExistence(timeout: 20), "The lists from the search source are missing")
+        app.swipeUp()
+        sleep(2)
+        shot("06b-lists")
+        app.swipeDown()
+        sleep(1)
+        let field = app.textFields["Search audiobooks"].firstMatch
+        field.tap()
+        field.typeText("Camilla")
+        XCTAssertTrue(app.staticTexts["Search test"].firstMatch.waitForExistence(timeout: 30), "No answer from the search")
+        sleep(3)
+        shot("06c-search")
+        app.staticTexts["Search test"].firstMatch.swipeUp()
+        let hit = app.buttons.containing(NSPredicate(format: "label CONTAINS[c] 'Camilla'")).firstMatch
+        if hit.exists { hit.tap(); sleep(5); shot("06d-item"); back() } else { XCTFail("No hit to open") }
+        if app.buttons["Clear"].firstMatch.exists { app.buttons["Clear"].firstMatch.tap() }
+
+        // Top chart: follow three shows
         open("Podcasts")
         sleep(3)
         shot("07-podcasts")
@@ -91,7 +125,7 @@ final class WalkthroughTests: XCTestCase {
             let follow = app.buttons["follow-show"]
             XCTAssertTrue(follow.waitForExistence(timeout: 10))
             sleep(5)
-            follow.tap()
+            if follow.label != "Following" { follow.tap() }
             allowNotifications()
             sleep(2)
             if i == 0 { shot("09-show") }
@@ -110,6 +144,7 @@ final class WalkthroughTests: XCTestCase {
         closePlayer()
         sleep(2)
         shot("12-home-playing")
+        app.buttons["mini-play"].firstMatch.tap()
         app.swipeUp()
         sleep(2)
         shot("13-home-scrolled")
