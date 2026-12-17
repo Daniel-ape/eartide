@@ -37,7 +37,7 @@
         "title": "Bästsäljare",
         "request": {
           "method": "GET",
-          "url": "https://itunes.apple.com/search?term=bästsäljare+ljudbok&media=audiobook&limit=20&country=se&lang=sv_se",
+          "url": "https://itunes.apple.com/search?term=kärlek&media=audiobook&limit=20&country=se&lang=sv_se",
           "headers": {
             "Accept": "application/json"
           },
@@ -61,7 +61,7 @@
         "title": "Deckare",
         "request": {
           "method": "GET",
-          "url": "https://itunes.apple.com/search?term=deckare+thriller+ljudbok&media=audiobook&limit=20&country=se&lang=sv_se",
+          "url": "https://itunes.apple.com/search?term=deckare&media=audiobook&limit=20&country=se&lang=sv_se",
           "headers": {
             "Accept": "application/json"
           },

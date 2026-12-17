@@ -109,6 +109,8 @@ fun PodcastScreen(initial: Podcast) {
     var introDialog by remember { mutableStateOf(false) }
 
     val episodes = lib.episodesByFeed[p.feedUrl] ?: emptyList()
+    /** Only information and perhaps a sample: the page shows where the whole sound is */
+    val isPointer = !com.danielape.eartide.Sources.hasWholeSound(p.feedUrl)
     var tab by rememberSaveable { mutableIntStateOf(0) }
 
     // Avsnittet som Spela-knappen startar: det man har börjat på, annars nästa ospelade
@@ -234,7 +236,7 @@ fun PodcastScreen(initial: Podcast) {
             // Avsnitt eller Om
             item {
                 Row(Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 6.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(W.card2).padding(3.dp)) {
-                    listOf(0 to (if (isBook) "Kapitel" else "Avsnitt"), 1 to "Om").forEach { (i, label) ->
+                    listOf(0 to (if (isPointer) "Sources" else if (isBook) "Kapitel" else "Avsnitt"), 1 to "Om").forEach { (i, label) ->
                         Box(
                             Modifier.weight(1f).height(36.dp).clip(RoundedCornerShape(9.dp))
                                 .background(if (tab == i) Color.White else Color.Transparent).clickable { tab = i },
@@ -246,10 +248,10 @@ fun PodcastScreen(initial: Podcast) {
             if (tab == 1) {
                 item { AboutPodcast(p, episodes, isBook, frequency) }
             } else when {
-                episodes.isEmpty() && loading -> item {
+                !isPointer && episodes.isEmpty() && loading -> item {
                     Box(Modifier.fillMaxWidth().padding(40.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = W.accent) }
                 }
-                episodes.isEmpty() && failed -> item {
+                !isPointer && episodes.isEmpty() && failed -> item {
                     Column(Modifier.fillMaxWidth().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         Text("Kunde inte ladda avsnitten.", color = W.secondary)
                         Spacer(Modifier.height(12.dp))
@@ -258,21 +260,9 @@ fun PodcastScreen(initial: Podcast) {
                         }
                     }
                 }
-                p.feedUrl.startsWith("item:") -> item {
-                    // A title that a search source knows about, without the whole sound
-                    val page = com.danielape.eartide.Sources.page(p.feedUrl)
-                    Column(Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        if (episodes.isEmpty() || com.danielape.eartide.Sources.isSample(p.feedUrl)) Text(
-                            if (episodes.isEmpty()) "This source has information about the title, but no audio." else "This source only has a short sample.",
-                            color = W.secondary, fontSize = 15.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(bottom = 14.dp),
-                        ) else EpisodeRow(episodes.first(), showArtwork = false) { playAndOpen(episodes.first()) }
-                        if (page != null) {
-                            val host = runCatching { java.net.URL(page).host.removePrefix("www.") }.getOrDefault("the web")
-                            val uri = androidx.compose.ui.platform.LocalUriHandler.current
-                            GhostButton("Open on $host") { runCatching { uri.openUri(page) } }
-                        }
-                    }
-                }
+                // A title that a search source knows about. The other sources may have the whole sound.
+                isPointer -> item { BookSources(p) }
+                p.feedUrl.startsWith("item:") -> item { EpisodeRow(episodes.first(), showArtwork = false) { playAndOpen(episodes.first()) } }
                 episodes.isNotEmpty() -> {
                     item { Spacer(Modifier.height(10.dp)) }
                     item { SearchField(query, if (isBook) "Sök bland kapitlen" else "Sök titel, ämne eller nummer", Modifier.padding(start = 16.dp, end = 16.dp, bottom = 10.dp), height = 44) { query = it } }

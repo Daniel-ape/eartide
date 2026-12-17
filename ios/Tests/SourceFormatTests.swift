@@ -111,6 +111,17 @@ final class SourceFormatTests: XCTestCase {
         XCTAssertTrue(show.toPodcast().isAudiobook)
     }
 
+    func testFindsTheSameBook() {
+        XCTAssertEqual(BookMatch.query("The Whale: A Novel (Unabridged)"), "Whale")
+        XCTAssertEqual(BookMatch.query("Moby-Dick"), "Moby Dick")
+        XCTAssertEqual(BookMatch.score("Moby-Dick (Unabridged)", "Herman Melville", "Moby Dick, or the Whale", "Herman Melville"), 100)
+        XCTAssertEqual(BookMatch.score("Dracula", "Bram Stoker", "Dracula", "Someone Else"), 0)
+        XCTAssertEqual(BookMatch.score("Class Smith 3", "Leon West", "Class Smith 2", "Leon West"), 0)
+        XCTAssertEqual(BookMatch.score("Dracula", "Bram Stoker", "Dracula", ""), 90)
+        XCTAssertEqual(BookMatch.score("Röda rummet", "August Strindberg", "Roda rummet", "Strindberg, August"), 100)
+        XCTAssertEqual(BookMatch.score("Dracula", "Bram Stoker", "The Lair of the White Worm", "Bram Stoker"), 0)
+    }
+
     func testRefusesOtherKindsOfServices() {
         XCTAssertThrowsError(try parse(#"{"type":"torrent","name":"T","request":{"url":"https://a.com/q?x={TITLE}"},"response":{"mapping":{"title":"name","infoHash":"h"}}}"#))
         XCTAssertThrowsError(try parse(#"{"name":"X","search":{"request":{"url":"https://a.com/?q={QUERY}"},"response":{"type":"html"}}}"#))

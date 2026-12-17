@@ -350,6 +350,40 @@ final class Sources {
     func page(_ key: String) -> URL? { items[key]?.link.flatMap { URL(string: $0) } }
     func isSample(_ key: String) -> Bool { items[key]?.isSample == true }
 
+    /// A title where the source has the whole sound
+    struct Copy: Identifiable {
+        let podcast: Podcast
+        let score: Int
+        var id: String { podcast.feedURL }
+    }
+
+    func hasWholeSound(_ key: String) -> Bool {
+        guard key.hasPrefix("item:") else { return true }
+        guard let i = items[key] else { return false }
+        return !i.episodes.isEmpty && !i.isSample
+    }
+
+    /// The sources that can be asked for the whole sound of a title, except the one it came from
+    func copySources(_ key: String) -> [Source] {
+        list.filter { s in
+            s.enabled && !s.isMetadata && (s.parsed.service == nil || s.parsed.service?.search != nil)
+                && !key.hasPrefix("item:" + SourceFormat.hash(s.url) + ":")
+        }
+    }
+
+    /// The same title in another source, best match first
+    func copies(_ s: Source, _ p: Podcast) async throws -> [Copy] {
+        var shows = s.parsed.shows
+        if let call = s.parsed.service?.search {
+            shows = try await ask(s, call, BookMatch.query(p.title))
+            remember(shows)
+        }
+        let whole = shows.filter { $0.feed != nil || (!$0.episodes.isEmpty && !$0.isSample) }
+        let pods = whole.map { withMetadata($0.toPodcast()) }.filter { $0.isAudiobook == p.isAudiobook }
+        let scored = pods.map { Copy(podcast: $0, score: BookMatch.score(p.title, p.author, $0.title, $0.author)) }
+        return Array(scored.filter { $0.score > 0 }.sorted { $0.score > $1.score }.prefix(6))
+    }
+
     /// Keeps to the number of questions per minute that the source asks for
     private func ask(_ s: Source, _ call: ServiceCall, _ query: String) async throws -> [SourceShow] {
         guard let service = s.parsed.service else { return [] }
@@ -371,6 +405,8 @@ final class Sources {
             (data, response) = try await URLSession.shared.data(for: req)
         }
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        // Some services answer "not found" when a search has no results
+        if status == 404 && !query.isEmpty { return [] }
         guard (200..<300).contains(status) else { throw SourceError("error \(status)") }
         guard data.count <= Self.maxBytes else { throw SourceError("The answer is too big.") }
         let answer = data
@@ -400,6 +436,9 @@ final class Sources {
                     failure = "Some lists could not be loaded (\((error as? SourceError)?.message ?? "no answer"))."
                 }
             }
+            let all = s.parsed.service?.sections ?? []
+            let empty = all.filter { loaded[s.url + "#" + $0.id]?.keys.isEmpty == true }.count
+            if failure == nil && empty > 0 { failure = "The service has no titles for \(empty) of \(all.count) lists." }
             if let i = list.firstIndex(where: { $0.url == s.url }) { list[i].error = failure }
             saveItems()
         }

@@ -157,6 +157,8 @@ Every item in `discover.sections` has an `id`, a `title`, and the same `request`
 
 A result without `feed` and `audio` gets a page with its information, but it can't be played. Services that only describe books, such as Apple's audiobook store, work like that. For them the app also plays the sample when the service has one.
 
+When a search source only knows about a title, the title's page has a **Sources** tab. There the app asks every other source for the same title and author, and lists the ones that have the whole sound: a `feed`, an `audio` link, or a show in a provider. `examples/search-librivox.json` is one that does.
+
 What the user searches for is sent to the service. Lists are loaded again after twelve hours. Torrent sources and services that answer with web pages are not supported.
 
 ## Good to know

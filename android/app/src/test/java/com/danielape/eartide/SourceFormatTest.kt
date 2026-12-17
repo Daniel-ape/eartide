@@ -108,6 +108,17 @@ class SourceFormatTest {
         assertTrue(show.toPodcast().isAudiobook)
     }
 
+    @Test fun findsTheSameBook() {
+        assertEquals("Whale", BookMatch.query("The Whale: A Novel (Unabridged)"))
+        assertEquals("Moby Dick", BookMatch.query("Moby-Dick"))
+        assertEquals(100, BookMatch.score("Moby-Dick (Unabridged)", "Herman Melville", "Moby Dick, or the Whale", "Herman Melville"))
+        assertEquals(0, BookMatch.score("Dracula", "Bram Stoker", "Dracula", "Someone Else"))
+        assertEquals(0, BookMatch.score("Class Smith 3", "Leon West", "Class Smith 2", "Leon West"))
+        assertEquals(90, BookMatch.score("Dracula", "Bram Stoker", "Dracula", ""))
+        assertEquals(100, BookMatch.score("Röda rummet", "August Strindberg", "Roda rummet", "Strindberg, August"))
+        assertEquals(0, BookMatch.score("Dracula", "Bram Stoker", "The Lair of the White Worm", "Bram Stoker"))
+    }
+
     @Test fun refusesOtherKindsOfServices() {
         rejects("""{"type":"torrent","name":"T","request":{"url":"https://a.com/q?x={TITLE}"},"response":{"mapping":{"title":"name","infoHash":"h"}}}""")
         rejects("""{"name":"X","search":{"request":{"url":"https://a.com/?q={QUERY}"},"response":{"type":"html"}}}""")

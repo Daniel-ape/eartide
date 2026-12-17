@@ -291,6 +291,26 @@ object Sources {
     fun page(key: String): String? = items[key]?.link
     fun isSample(key: String): Boolean = items[key]?.isSample == true
 
+    /** A title where the source has the whole sound */
+    data class Copy(val podcast: Podcast, val score: Int)
+
+    fun hasWholeSound(key: String): Boolean = !key.startsWith("item:") || items[key]?.let { it.episodes.isNotEmpty() && !it.isSample } == true
+
+    /** The sources that can be asked for the whole sound of a title, except the one it came from */
+    fun copySources(key: String): List<Source> = list.filter { s ->
+        s.enabled && !s.isMetadata && (s.parsed.service == null || s.parsed.service.search != null) && !key.startsWith("item:" + SourceFormat.hash(s.url) + ":")
+    }
+
+    /** The same title in another source, best match first */
+    suspend fun copies(s: Source, p: Podcast): List<Copy> {
+        val call = s.parsed.service?.search
+        val shows = if (call == null) s.parsed.shows else ask(s, call, BookMatch.query(p.title)).also { remember(it) }
+        return shows.filter { it.feed != null || (it.episodes.isNotEmpty() && !it.isSample) }
+            .map { withMetadata(it.toPodcast()) }.filter { it.isAudiobook == p.isAudiobook }
+            .map { Copy(it, BookMatch.score(p.title, p.author, it.title, it.author)) }
+            .filter { it.score > 0 }.sortedByDescending { it.score }.take(6)
+    }
+
     /** Keeps to the number of questions per minute that the source asks for */
     private suspend fun ask(s: Source, call: ServiceCall, query: String): List<SourceShow> {
         val service = s.parsed.service ?: return emptyList()
@@ -305,6 +325,8 @@ object Sources {
         }
         suspend fun get() = Net.request(call.address(query), call.method, call.headers, call.payload(query), call.timeoutMs)
         val data = try { get() } catch (e: HttpException) {
+            // Some services answer "not found" when a search has no results
+            if (e.status == 404 && query.isNotEmpty()) return emptyList()
             if (e.status != 429) throw e
             kotlinx.coroutines.delay(service.retryMs)
             get()
@@ -339,6 +361,9 @@ object Sources {
                         }
                     }.awaitAll()
                 }
+                val all = s.parsed.service.sections
+                val empty = all.count { rows[s.url + "#" + it.id]?.keys?.isEmpty() == true }
+                if (failure == null && empty > 0) failure = "The service has no titles for $empty of ${all.size} lists."
                 if (due.isNotEmpty()) list.firstOrNull { it.url == s.url }?.let { if (it.error != failure) replace(it.copy(error = failure)) }
                 if (due.isNotEmpty()) saveItems()
             }

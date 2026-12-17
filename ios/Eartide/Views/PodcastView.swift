@@ -85,26 +85,8 @@ struct PodcastView: View {
 
     /// A title that a search source knows about, perhaps without the whole sound
     private var isItem: Bool { podcast.feedURL.hasPrefix("item:") }
-
-    private var itemInfo: some View {
-        VStack(spacing: 16) {
-            if episodes.isEmpty || Sources.shared.isSample(podcast.feedURL) {
-                Text(episodes.isEmpty ? "This source has information about the title, but no audio." : "This source only has a short sample.")
-                    .font(.system(size: 15)).foregroundStyle(Theme.secondary).multilineTextAlignment(.center)
-            } else if let e = episodes.first {
-                EpisodeRow(episode: e)
-            }
-            if let page = Sources.shared.page(podcast.feedURL) {
-                Link(destination: page) {
-                    Text(verbatim: "Open on " + (page.host()?.replacingOccurrences(of: "www.", with: "") ?? "the web"))
-                        .font(.system(size: 15, weight: .semibold)).foregroundStyle(.white)
-                        .padding(.horizontal, 18).frame(height: 44).background(Theme.card2, in: Capsule())
-                }
-            }
-        }
-        .padding(.horizontal, 28).padding(.vertical, 24)
-        .frame(maxWidth: .infinity)
-    }
+    /// Only information and perhaps a sample: the page shows where the whole sound is
+    private var isPointer: Bool { !Sources.shared.hasWholeSound(podcast.feedURL) }
 
     private var bookProgress: Double {
         guard isBook, !episodes.isEmpty else { return 0 }
@@ -118,7 +100,7 @@ struct PodcastView: View {
 
                 // Avsnitt eller Om
                 Picker("", selection: $tab) {
-                    Text(isBook ? "Kapitel" : "Avsnitt").tag(0)
+                    Tx(isPointer ? "Sources" : isBook ? "Kapitel" : "Avsnitt").tag(0)
                     Text("Om").tag(1)
                 }
                 .pickerStyle(.segmented)
@@ -129,8 +111,10 @@ struct PodcastView: View {
                 if tab == 1 {
                     aboutSection
                 } else {
-                if isItem && !loading {
-                    itemInfo
+                if isPointer {
+                    BookSourcesView(podcast: info)
+                } else if isItem, let e = episodes.first {
+                    EpisodeRow(episode: e)
                 } else if episodes.isEmpty {
                     if loading {
                         SkeletonRows(count: 5).padding(.top, 12)

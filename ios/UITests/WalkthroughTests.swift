@@ -78,6 +78,8 @@ final class WalkthroughTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Test metadata"].waitForExistence(timeout: 30))
         add(source + "search.json")
         XCTAssertTrue(app.staticTexts["Search and 2 lists"].waitForExistence(timeout: 30))
+        add("https://raw.githubusercontent.com/Daniel-ape/eartide/main/examples/search-librivox.json")
+        XCTAssertTrue(app.staticTexts["LibriVox"].waitForExistence(timeout: 30))
         sleep(8)
         shot("04-sources")
         closeSettings()
@@ -98,13 +100,30 @@ final class WalkthroughTests: XCTestCase {
         sleep(1)
         let field = app.textFields["Search audiobooks"].firstMatch
         field.tap()
-        field.typeText("Camilla")
+        field.typeText("Dracula Bram Stoker\n")
         XCTAssertTrue(app.staticTexts["Search test"].firstMatch.waitForExistence(timeout: 30), "No answer from the search")
         sleep(3)
         shot("06c-search")
-        app.staticTexts["Search test"].firstMatch.swipeUp()
-        let hit = app.buttons.containing(NSPredicate(format: "label CONTAINS[c] 'Camilla'")).firstMatch
-        if hit.exists { hit.tap(); sleep(5); shot("06d-item"); back() } else { XCTFail("No hit to open") }
+        let hit = app.buttons.containing(NSPredicate(format: "label CONTAINS[c] 'Dracula'")).firstMatch
+        if hit.exists {
+            hit.tap()
+            // The whole book is in another source
+            let copy = app.buttons["copy"].firstMatch
+            XCTAssertTrue(copy.waitForExistence(timeout: 40), "LibriVox should have the whole book")
+            sleep(3)
+            shot("06d-item")
+            if copy.exists {
+                if !copy.isHittable { app.swipeUp() }
+                copy.tap()
+                let play = app.buttons["play-show"].firstMatch
+                XCTAssertTrue(play.waitForExistence(timeout: 20))
+                for _ in 0..<20 where !play.isEnabled { sleep(1) }
+                shot("06e-whole-book")
+                XCTAssertTrue(play.isEnabled, "The whole book has no chapters")
+                back()
+            }
+            back()
+        } else { XCTFail("No hit to open") }
         if app.buttons["Clear"].firstMatch.exists { app.buttons["Clear"].firstMatch.tap() }
 
         // Top chart: follow three shows

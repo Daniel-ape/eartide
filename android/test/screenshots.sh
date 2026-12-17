@@ -32,13 +32,17 @@ tap() {
   adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
   adb pull /sdcard/ui.xml /tmp/ui.xml >/dev/null 2>&1
   local xy
-  xy=$(python3 - "$1" <<'PY'
+  xy=$(python3 - "$1" "${2:-}" <<'PY'
 import re, sys
-want = sys.argv[1]
+want, how = sys.argv[1:3]
+def hit(t):
+    if not t: return False
+    return t.startswith(want) if how == "starts" else want in t if how == "contains" else t == want
 for node in re.findall(r"<node [^>]*>", open("/tmp/ui.xml", encoding="utf8").read()):
     text = re.search(r' text="([^"]*)"', node)
     desc = re.search(r' content-desc="([^"]*)"', node)
-    if want in (text and text[1], desc and desc[1]):
+    if how and how != "raw" and "EditText" in node: continue
+    if hit(text and text[1]) or hit(desc and desc[1]):
         a, b, c, d = map(int, re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', node).groups())
         print((a + c) // 2, (b + d) // 2)
         break
@@ -68,10 +72,11 @@ adb shell input keyevent KEYCODE_BACK; sleep 2
 tap "Sources"; shot 09-sources-empty 3
 BASE="https://raw.githubusercontent.com/${GITHUB_REPOSITORY:-Daniel-ape/eartide}/main/android/test/sources"
 hide_keyboard() { adb shell dumpsys input_method | grep -q "mInputShown=true" && adb shell input keyevent KEYCODE_BACK; sleep 1; }
-for f in provider metadata search; do
+for f in provider metadata search librivox; do
   tap "Link to a source"; sleep 2
   # Short pieces, because the emulator drops letters in long texts
-  echo "$BASE/$f.json" | fold -w 12 | while read -r part; do adb shell input text "$part" </dev/null; sleep 0.4; done
+  LINK="$BASE/$f.json"; [ $f = librivox ] && LINK="${BASE%android/test/sources}examples/search-librivox.json"
+  echo "$LINK" | fold -w 12 | while read -r part; do adb shell input text "$part" </dev/null; sleep 0.4; done
   hide_keyboard
   tap "Add link"; sleep 1
   grep -o 'class="android.widget.EditText"[^>]*' /tmp/ui.xml | head -1
@@ -82,6 +87,15 @@ shot 10-sources-added 1
 tap "Audiobooks"; shot 11-audiobooks-from-source 12
 adb shell input swipe 540 1800 540 700; shot 11b-search-source-lists 3
 adb shell input swipe 540 700 540 2100; sleep 2
+# A book from the search source, and the whole book from LibriVox
+tap "Search audiobooks"; sleep 2; adb shell input text "Dracula%sBram%sStoker"; shot 11c-search 12; hide_keyboard
+tap "Dracula" starts; shot 11d-sources 15
+grep -c "match" <(adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb shell cat /sdcard/ui.xml)
+tap "% match" contains; shot 11e-whole-book 12
+tap "Start listening"; sleep 25; echo "Whole book:"; adb shell dumpsys media_session | grep -E "state=PlaybackState" | head -1
+tap "Pause"; sleep 1
+adb shell input keyevent KEYCODE_BACK; sleep 1; adb shell input keyevent KEYCODE_BACK; sleep 2
+tap "Clear"; sleep 2
 tap "The Art of War"; shot 12-audiobook 6
 tap "Start listening"; shot 13-mini-player 20
 adb shell dumpsys media_session | grep -E "state=PlaybackState" | head -2
@@ -96,7 +110,7 @@ tap "Audiobooks"; shot 17-audiobooks-again 3
 # A real podcast: the first one in the US chart, played for a while
 FIRST=$(curl -s https://raw.githubusercontent.com/Daniel-ape/eartide/charts/charts.json | python3 -c 'import json,sys; print(json.load(sys.stdin)["charts"]["us"][0]["t"])')
 echo "Testing with: $FIRST"
-tap "Home"; sleep 3
+tap "Podcasts"; sleep 3
 tap "Top 50 in the US"; shot 18-chart 4
 tap "$FIRST"; shot 19-podcast 10
 tap "Follow"; sleep 2
