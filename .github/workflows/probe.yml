@@ -1,0 +1,12 @@
+name: Probe
+on: {push: {branches: [probe]}}
+jobs:
+  p:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          for t in "b%C3%A4sts%C3%A4ljare+ljudbok" "nyhet+2025+2026+ljudbok" "roman+ljudbok" "deckare+thriller+ljudbok" "science+fiction+fantasy+ljudbok" "romantik+k%C3%A4rlek+ljudbok" "personlig+utveckling+ljudbok" "business+ekonomi+ljudbok" "deckare" "roman" "Camilla"; do
+            echo "ITUNES $t: $(curl -s "https://itunes.apple.com/search?term=$t&media=audiobook&limit=20&country=se&lang=sv_se" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d.get("resultCount"), [r.get("collectionName") for r in d["results"]][:2])' 2>&1 | tail -1)"; sleep 3
+          done
+          for u in "https://librivox.org/api/feed/audiobooks/?format=json&limit=3&title=%5Eart%20of%20war" "https://librivox.org/api/feed/audiobooks/?format=json&limit=3&title=art%20of%20war" "https://librivox.org/api/feed/audiobooks/?format=json&limit=3&title=%5Ezzzqq"; do
+            echo "LIBRI $(curl -s -w ' %{http_code}' "$u" | cut -c1-900 | tr '\n' ' ')"; done
