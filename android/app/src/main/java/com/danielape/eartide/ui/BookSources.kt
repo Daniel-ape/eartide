@@ -36,13 +36,14 @@ import com.danielape.eartide.Source
 import com.danielape.eartide.Sources
 
 /** Which of your sources have the whole book. Shown for titles that were found by a source without the sound. */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun BookSources(p: Podcast) {
     val sources = Sources.copySources(p.feedUrl)
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
         if (sources.isEmpty()) Text("None of your sources can look for the whole book. Add one that has the audio, for example LibriVox.", color = W.secondary, fontSize = 15.sp, lineHeight = 21.sp)
         sources.forEach { s -> key(s.url) { SourceAnswer(s, p) } }
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             GhostButton("Add a source", icon = Icons.Rounded.Add) { Nav.push(Route.Sources) }
             Sources.page(p.feedUrl)?.let { page ->
                 val host = runCatching { java.net.URL(page).host.removePrefix("www.") }.getOrDefault("the web")

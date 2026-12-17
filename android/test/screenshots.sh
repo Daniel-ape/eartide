@@ -95,7 +95,8 @@ tap "% match" contains; shot 11e-whole-book 12
 tap "Start listening"; sleep 25; echo "Whole book:"; adb shell dumpsys media_session | grep -E "state=PlaybackState" | head -1
 tap "Pause"; sleep 1
 adb shell input keyevent KEYCODE_BACK; sleep 1; adb shell input keyevent KEYCODE_BACK; sleep 2
-tap "Clear"; sleep 2
+shot 11f-search-kept 1; tap "Clear"; sleep 2
+adb shell input swipe 540 1700 540 900; sleep 2
 tap "The Art of War"; shot 12-audiobook 6
 tap "Start listening"; shot 13-mini-player 20
 adb shell dumpsys media_session | grep -E "state=PlaybackState" | head -2
@@ -106,6 +107,7 @@ tap "始計第一"; shot 15-player 6
 adb shell input keyevent KEYCODE_BACK; sleep 2
 tap "Podcasts"; shot 16-podcasts 5
 tap "Audiobooks"; shot 17-audiobooks-again 3
+adb shell input swipe 540 700 540 2100; sleep 2
 
 # A real podcast: the first one in the US chart, played for a while
 FIRST=$(curl -s https://raw.githubusercontent.com/Daniel-ape/eartide/charts/charts.json | python3 -c 'import json,sys; print(json.load(sys.stdin)["charts"]["us"][0]["t"])')

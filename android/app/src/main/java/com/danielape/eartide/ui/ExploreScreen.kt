@@ -130,12 +130,22 @@ fun FollowButton(p: Podcast) {
     }
 }
 
+/** What was searched for stays when you open a title and go back */
+private class SearchState {
+    var query by mutableStateOf("")
+    var found by mutableStateOf<List<com.danielape.eartide.Sources.Row>>(emptyList())
+    var asked = ""
+    val scroll = androidx.compose.foundation.lazy.LazyListState()
+}
+private val searchStates = mapOf(false to SearchState(), true to SearchState())
+
 /** Podcast-fliken. books = true ger fliken Ljudböcker med samma layout. */
 @Composable
 fun ExploreScreen(books: Boolean = false) {
     val catalog = EartideApp.catalog
     val lib = EartideApp.library
-    var query by rememberSaveable { mutableStateOf("") }
+    val state = searchStates.getValue(books)
+    val query = state.query
 
     // Hämta katalogen på nytt varje gång Podcast öppnas
     androidx.compose.runtime.LaunchedEffect(Unit) { catalog.load() }
@@ -146,23 +156,26 @@ fun ExploreScreen(books: Boolean = false) {
     // Lists and search from sources that ask another service
     androidx.compose.runtime.LaunchedEffect(com.danielape.eartide.Sources.list.map { it.url + it.enabled }) { com.danielape.eartide.Sources.loadRows() }
     val rows = com.danielape.eartide.Sources.rows(books)
-    var found by androidx.compose.runtime.remember { mutableStateOf<List<com.danielape.eartide.Sources.Row>>(emptyList()) }
+    val found = state.found
     var searching by androidx.compose.runtime.remember { mutableStateOf(false) }
     androidx.compose.runtime.LaunchedEffect(q) {
-        if (q.length < 2 || !com.danielape.eartide.Sources.hasSearch) { found = emptyList(); searching = false; return@LaunchedEffect }
+        if (q.length < 2 || !com.danielape.eartide.Sources.hasSearch) { state.found = emptyList(); state.asked = ""; searching = false; return@LaunchedEffect }
+        val asking = q + com.danielape.eartide.Sources.list.filter { it.enabled }.map { it.url }
+        if (state.asked == asking) return@LaunchedEffect
         searching = true
         kotlinx.coroutines.delay(500)
-        found = com.danielape.eartide.Sources.search(query.trim(), books)
+        state.found = com.danielape.eartide.Sources.search(query.trim(), books)
+        state.asked = asking
         searching = false
     }
 
-    LazyColumn(Modifier.fillMaxSize().screenBackground().statusBarsPadding(), contentPadding = PaddingValues(bottom = 24.dp + LocalDockHeight.current)) {
+    LazyColumn(Modifier.fillMaxSize().screenBackground().statusBarsPadding(), state = state.scroll, contentPadding = PaddingValues(bottom = 24.dp + LocalDockHeight.current)) {
         item {
             ScreenHeader(if (books) "Audiobooks" else "Podcasts") {
                 SettingsGear()
             }
         }
-        item { SearchField(query, if (books) "Search audiobooks" else "Search podcasts", Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp)) { query = it } }
+        item { SearchField(query, if (books) "Search audiobooks" else "Search podcasts", Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp)) { state.query = it } }
 
         when {
             q.isNotEmpty() -> {
