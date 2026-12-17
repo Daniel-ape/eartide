@@ -96,7 +96,7 @@ tap "Start listening"; sleep 25; echo "Whole book:"; adb shell dumpsys media_ses
 tap "Pause"; sleep 1
 adb shell input keyevent KEYCODE_BACK; sleep 1; adb shell input keyevent KEYCODE_BACK; sleep 2
 shot 11f-search-kept 1; tap "Clear"; sleep 2
-adb shell input swipe 540 1700 540 900; sleep 2
+adb shell input swipe 540 1700 540 400; sleep 1; adb shell input swipe 540 1700 540 400; sleep 2
 tap "The Art of War"; shot 12-audiobook 6
 tap "Start listening"; shot 13-mini-player 20
 adb shell dumpsys media_session | grep -E "state=PlaybackState" | head -2
@@ -104,7 +104,7 @@ tap "Follow"; sleep 3
 adb shell dumpsys media_session | grep -E "state=PlaybackState" | head -2
 tap "Home"; shot 14-home-dynamic 5
 tap "始計第一"; shot 15-player 6
-adb shell input keyevent KEYCODE_BACK; sleep 2
+adb shell input keyevent KEYCODE_BACK; sleep 2; adb shell am start -n $PKG/.ui.MainActivity >/dev/null; sleep 2
 tap "Podcasts"; shot 16-podcasts 5
 tap "Audiobooks"; shot 17-audiobooks-again 3
 adb shell input swipe 540 700 540 2100; sleep 2
@@ -119,7 +119,7 @@ tap "Follow"; sleep 2
 tap "Play latest"; sleep 25
 adb shell dumpsys media_session | grep -E "state=PlaybackState" | head -1
 adb shell input keyevent KEYCODE_BACK; sleep 1; adb shell input keyevent KEYCODE_BACK; sleep 2
-tap "Home"; shot 20-home-following 4
+adb shell am start -n $PKG/.ui.MainActivity >/dev/null; sleep 2; tap "Home"; shot 20-home-following 4
 tap "30 min"; shot 21-player-real 15
 adb shell dumpsys media_session | grep -E "state=PlaybackState" | head -1
 adb logcat -d | grep -E "Playback|ExoPlayer|AudioFocus|AudioTrack" | grep -v "	at " | cut -c1-220 | tail -25
