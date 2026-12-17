@@ -25,6 +25,8 @@ struct SourcesView: View {
     @State private var info: String?
     @State private var picking = false
     @State private var removing: Source?
+    @State private var keying: Source?
+    @State private var key = ""
     private let warning = Color(red: 1, green: 0.71, blue: 0.33)
 
     var body: some View {
@@ -77,6 +79,15 @@ struct SourcesView: View {
                 }
                 .buttonStyle(PressableStyle())
                 .padding(.top, 12)
+                Button(action: paste) {
+                    Label("Paste JSON", systemImage: "doc.on.clipboard")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity).frame(height: 50)
+                        .background(Theme.card2, in: Capsule())
+                }
+                .buttonStyle(PressableStyle())
+                .padding(.top, 10)
 
                 if !sources.list.isEmpty {
                     Text("Your sources")
@@ -121,6 +132,17 @@ struct SourcesView: View {
                 return try sources.addFile(try Data(contentsOf: url))
             }
         }
+        .alert("Key for \(keying?.parsed.name ?? "")", isPresented: Binding(get: { keying != nil }, set: { if !$0 { keying = nil } }), presenting: keying) { s in
+            SecureField("Key", text: $key).textInputAutocapitalization(.never).autocorrectionDisabled()
+            Button("Save") {
+                guard !key.trimmingCharacters(in: .whitespaces).isEmpty else { return }
+                do { try sources.setKey(s, key); error = nil } catch { self.error = error.localizedDescription }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { s in
+            Text(verbatim: (s.parsed.service?.auth?.type == "basic" ? "Write it as name:password. " : "You get it from the service. ")
+                 + "It is stored only on this device and sent only to " + (s.parsed.service?.hosts ?? []).joined(separator: ", ") + ".")
+        }
         .alert("Remove \(removing?.parsed.name ?? "")?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), presenting: removing) { s in
             Button("Remove", role: .destructive) { sources.remove(s) }
             Button("Cancel", role: .cancel) {}
@@ -135,6 +157,11 @@ struct SourcesView: View {
     private func addLink() {
         guard canAdd else { return }
         add { try await sources.addLink(link) }
+    }
+
+    private func paste() {
+        let text = (UIPasteboard.general.string ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if text.isEmpty { info = nil; error = "Copy the JSON text first, then tap Paste JSON." } else { add { try sources.addFile(Data(text.utf8)) } }
     }
 
     private func add(_ work: @escaping @MainActor () async throws -> Source) {
@@ -155,13 +182,20 @@ struct SourcesView: View {
 
     private func card(_ s: Source) -> some View {
         HStack(spacing: 12) {
-            Image(systemName: s.isMetadata ? "wand.and.stars" : s.parsed.service == nil ? "dot.radiowaves.left.and.right" : "magnifyingglass")
+            Image(systemName: s.isMetadata ? "wand.and.stars" : s.parsed.service == nil ? "dot.radiowaves.left.and.right" : s.parsed.service?.search?.sound == true ? "waveform" : "magnifyingglass")
                 .font(.system(size: 20, weight: .medium))
                 .foregroundStyle(s.enabled ? Theme.accent : Theme.secondary)
                 .frame(width: 28)
             VStack(alignment: .leading, spacing: 2) {
                 Text(verbatim: s.parsed.name).font(.system(size: 16, weight: .semibold)).lineLimit(1)
                 Text(verbatim: (s.isMetadata ? "Metadata for " : s.parsed.service == nil ? "Provider, " : "") + s.parsed.contents).font(.system(size: 13)).foregroundStyle(Theme.secondary)
+                if s.parsed.service?.needsKey == true {
+                    let lacks = sources.lacksKey(s)
+                    Button { key = ""; keying = s } label: {
+                        Text(verbatim: lacks ? "Add your key" : "Change key").font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(lacks ? Theme.accent : Theme.secondary).padding(.vertical, 8).contentShape(Rectangle())
+                    }
+                }
                 if let e = s.error { Text(verbatim: e).font(.system(size: 13)).foregroundStyle(warning).lineLimit(2) }
             }
             Spacer(minLength: 0)

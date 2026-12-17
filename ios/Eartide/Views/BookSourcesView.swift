@@ -86,7 +86,7 @@ private struct SourceAnswer: View {
             failed = nil
             do { found = try await Sources.shared.copies(source, podcast) } catch {
                 if Task.isCancelled { return }
-                failed = (error as? SourceError).map { "The service answered with: " + $0.message } ?? "The service did not answer."
+                failed = (error as? SourceError).map { $0.message.hasPrefix("error") ? "The service answered with: " + $0.message : $0.message } ?? "The service did not answer."
             }
         }
     }

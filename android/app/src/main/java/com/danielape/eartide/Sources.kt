@@ -60,7 +60,7 @@ data class ParsedSource(
     val service: SourceService? = null,
 ) {
     /** "3 shows" or "Search and 8 lists" */
-    val contents: String get() = if (service == null) (if (shows.size == 1) "1 show" else "${shows.size} shows") else {
+    val contents: String get() = if (service?.search?.sound == true) "Audio search" else if (service == null) (if (shows.size == 1) "1 show" else "${shows.size} shows") else {
         val lists = service.sections.size.let { if (it == 1) "1 list" else "$it lists" }
         when { service.search == null -> lists.replaceFirstChar { it.uppercase() }; service.sections.isEmpty() -> "Search"; else -> "Search and $lists" }
     }
@@ -109,19 +109,19 @@ object SourceFormat {
 
     fun parse(raw: String, sourceUrl: String): ParsedSource {
         val root: Any = try {
-            JSONTokener(raw.removePrefix("﻿")).nextValue()
+            JSONTokener(ServiceFormat.clean(raw.removePrefix("﻿"))).nextValue()
         } catch (e: JSONException) {
             throw SourceException("The file is not valid JSON.")
         }
         val head = root as? JSONObject
-        if (head?.optString("type")?.lowercase() in setOf("torrent", "magnet", "usenet", "nzb")) throw SourceException("Eartide can't use torrent or download sources.")
+        if (head?.optString("type")?.lowercase() in setOf("torrent", "magnet", "usenet", "nzb")) throw SourceException(ServiceFormat.NO_TORRENTS)
         if (head != null && head.optJSONArray("shows") == null && ServiceFormat.isService(head)) {
             val host = if (sourceUrl.startsWith("http")) runCatching { URL(sourceUrl).host }.getOrNull() else null
             return ParsedSource("service", text(head, "name", "title") ?: host ?: "My source", text(head, "author"), emptyList(), 0, ServiceFormat.parse(head))
         }
         // Also accepts a bare list of shows
         val list = (root as? JSONArray) ?: head?.optJSONArray("shows") ?: head?.optJSONArray("podcasts")
-            ?: throw SourceException("The file has no \"shows\", \"search\" or \"discover\".")
+            ?: throw SourceException("The file has no \"shows\", \"search\", \"discover\" or \"request\".")
         val type = when (head?.optString("type")?.lowercase()) {
             null, "", "provider" -> "provider"
             "metadata" -> "metadata"
@@ -304,16 +304,34 @@ object Sources {
     /** The same title in another source, best match first */
     suspend fun copies(s: Source, p: Podcast): List<Copy> {
         val call = s.parsed.service?.search
-        val shows = if (call == null) s.parsed.shows else ask(s, call, BookMatch.query(p.title)).also { remember(it) }
+        val code = p.feedUrl.substringAfterLast(':')
+        val ask = Ask(BookMatch.query(p.title), p.author, isbn = code.takeIf { isbn.matches(it) } ?: "", asin = code.takeIf { asin.matches(it) } ?: "")
+        val shows = if (call == null) s.parsed.shows else ask(s, call, ask).also { remember(it) }
         return shows.filter { it.feed != null || (it.episodes.isNotEmpty() && !it.isSample) }
             .map { withMetadata(it.toPodcast()) }.filter { it.isAudiobook == p.isAudiobook }
-            .map { Copy(it, BookMatch.score(p.title, p.author, it.title, it.author)) }
+            .map { Copy(it, BookMatch.best(p.title, p.author, it.title, it.author)) }
             .filter { it.score > 0 }.sortedByDescending { it.score }.take(6)
     }
 
+    private val isbn = Regex("""(97[89])?\d{9}[\dXx]""")
+    private val asin = Regex("""B0[A-Z0-9]{8}""")
+
+    /** True until the user has added the key that the service wants */
+    fun lacksKey(s: Source): Boolean = s.parsed.service?.let { v -> v.needsKey && v.hosts.any { SourceKeys.get(s.url, it) == null } } == true
+
+    fun setKey(s: Source, key: String) {
+        val service = s.parsed.service ?: return
+        SourceKeys.removeAll(s.url)
+        service.hosts.forEach { SourceKeys.set(s.url, it, key.trim()) }
+        replace(s.copy(error = null))
+        scope.launch { loadRows(force = true) }
+    }
+
     /** Keeps to the number of questions per minute that the source asks for */
-    private suspend fun ask(s: Source, call: ServiceCall, query: String): List<SourceShow> {
+    private suspend fun ask(s: Source, call: ServiceCall, ask: Ask): List<SourceShow> {
         val service = s.parsed.service ?: return emptyList()
+        if (!call.canAsk(ask)) return emptyList()
+        val key = if (service.needsKey) SourceKeys.get(s.url, call.host) ?: throw SourceException("Needs your own key. Add it in Settings > Sources.") else ""
         callLock.lock()
         try {
             val log = calls.getOrPut(s.url) { ArrayDeque() }
@@ -323,10 +341,10 @@ object Sources {
         } finally {
             callLock.unlock()
         }
-        suspend fun get() = Net.request(call.address(query), call.method, call.headers, call.payload(query), call.timeoutMs)
+        suspend fun get() = Net.request(call.address(ask, key), call.method, call.headers(service.auth, key, ask), call.payload(ask, key), call.timeoutMs)
         val data = try { get() } catch (e: HttpException) {
             // Some services answer "not found" when a search has no results
-            if (e.status == 404 && query.isNotEmpty()) return emptyList()
+            if (e.status == 404 && ask.query.isNotEmpty()) return emptyList()
             if (e.status != 429) throw e
             kotlinx.coroutines.delay(service.retryMs)
             get()
@@ -342,14 +360,14 @@ object Sources {
         if (isLoadingRows) return
         isLoadingRows = true
         try {
-            for (s in list.filter { it.enabled && it.parsed.service != null }) {
+            for (s in list.filter { it.enabled && it.parsed.service != null && !lacksKey(it) }) {
                 val due = s.parsed.service!!.sections.filter { force || System.currentTimeMillis() - (rows[s.url + "#" + it.id]?.at ?: 0L) > 12 * 3600_000L }
                 var failure: String? = null
                 for (group in due.chunked(3)) coroutineScope {
                     group.map { sec ->
                         async {
                             try {
-                                val shows = ask(s, sec.call, "")
+                                val shows = ask(s, sec.call, Ask(""))
                                 remember(shows)
                                 rows[s.url + "#" + sec.id] = Loaded(System.currentTimeMillis(), shows.map { it.key })
                             } catch (e: kotlinx.coroutines.CancellationException) {
@@ -376,7 +394,7 @@ object Sources {
     suspend fun search(query: String, books: Boolean): List<Row> = coroutineScope {
         list.filter { it.enabled }.mapNotNull { s -> s.parsed.service?.search?.let { s to it } }.map { (s, call) ->
             async {
-                val shows = try { ask(s, call, query) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
+                val shows = try { ask(s, call, Ask(query)) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
                     android.util.Log.w("Sources", "search", e); emptyList()
                 }
                 remember(shows)
@@ -427,6 +445,7 @@ object Sources {
 
     fun open(context: Context) {
         dir = File(context.filesDir, "sources").apply { mkdirs() }
+        SourceKeys.open(context)
         runCatching {
             if (detailsFile.exists()) JSONArray(detailsFile.readText()).objects().forEach { o -> Podcast.fromJson(o).let { details[it.feedUrl] = it } }
         }
@@ -487,6 +506,8 @@ object Sources {
     }
 
     suspend fun addLink(input: String): Source {
+        // Someone pasted the file itself
+        if (input.trim().firstOrNull().let { it == '{' || it == '[' }) return addFile(input.toByteArray())
         val url = normalize(input)
         if (list.any { it.url.equals(url, ignoreCase = true) }) throw SourceException("You have already added this source.")
         isBusy = true
@@ -535,6 +556,7 @@ object Sources {
         list.removeAll { it.url == s.url }
         rows.keys.filter { it.startsWith(s.url + "#") }.forEach { rows.remove(it) }
         file(s.url).delete()
+        SourceKeys.removeAll(s.url)
         scope.launch { changed(s) }
     }
 

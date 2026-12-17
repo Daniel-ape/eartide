@@ -96,6 +96,74 @@ final class SourceFormatTests: XCTestCase {
         XCTAssertTrue(shows[1].episodes.isEmpty)
     }
 
+    private let sound = #"""
+    { // a Pageturner download source
+      "id":"d","name":"Files","version":"1.0.0","type":"directDownload",
+      "auth":{"type":"bearer","headerName":"Authorization","userProvided":true},
+      "request":{"method":"POST","url":"https://a.com/find?p={PAGE}","body":{"t":"{TITLE}","a":"{AUTHOR}"},"timeout":60000},
+      "response":{"type":"json","resultsPath":"hits","mapping":{"title":"name","url":"file","format":"ext","duration":"min","durationUnit":"minutes",}},
+      "pagination":{"type":"page","paramName":"p","startAt":0}, /* the end */
+    }
+    """#
+
+    func testReadsPageturnerDownloadSources() throws {
+        let s = try parse(sound)
+        XCTAssertEqual(s.contents, "Audio search")
+        let service = try XCTUnwrap(s.service)
+        XCTAssertTrue(service.needsKey)
+        XCTAssertEqual(service.hosts, ["a.com"])
+        let call = try XCTUnwrap(service.search)
+        let ask = Ask(query: #"Say "{AUTHOR}""#, author: "Ann")
+        XCTAssertEqual(call.address(ask), "https://a.com/find?p=0")
+        let body = try XCTUnwrap(try JSONSerialization.jsonObject(with: Data(XCTUnwrap(call.payload(ask)).utf8)) as? [String: String])
+        XCTAssertEqual(body, ["t": #"Say "{AUTHOR}""#, "a": "Ann"])
+        XCTAssertEqual(call.headers(service.auth, key: "abc")["Authorization"], "Bearer abc")
+        let answer = #"{"hits":[{"name":"Ann - Whale","file":"/w.mp3","min":90},{"name":"Zip","file":"/w.zip"},{"name":"Rar","file":"/x","ext":"rar"},{"name":"No link"}]}"#
+        let shows = try ServiceFormat.shows(Data(answer.utf8), call: call, sourceURL: url)
+        XCTAssertEqual(shows.map(\.title), ["Ann - Whale"])
+        XCTAssertEqual(shows[0].episodes.map(\.audioURL), ["https://a.com/w.mp3"])
+        XCTAssertEqual(shows[0].episodes[0].duration, 5400)
+        XCTAssertTrue(shows[0].toPodcast().isAudiobook && !shows[0].isSample && shows[0].link == nil)
+    }
+
+    func testPutsTheKeyWhereTheServiceWantsIt() throws {
+        func service(_ auth: String, _ address: String) throws -> SourceService {
+            try XCTUnwrap(try parse(#"{"name":"K","auth":\#(auth),"search":{"request":{"url":"\#(address)"},"response":{"mapping":{"title":"t"}}}}"#).service)
+        }
+        let header = try service(#"{"type":"apiKey","headerName":"X-Key","userProvided":true}"#, "https://a.com/?q={QUERY}")
+        XCTAssertEqual(header.search?.headers(header.auth, key: "k")["X-Key"], "k")
+        let basic = try service(#"{"type":"basic"}"#, "https://a.com/?q={QUERY}")
+        XCTAssertEqual(basic.search?.headers(basic.auth, key: "a:b")["Authorization"], "Basic YTpi")
+        let inURL = try service(#"{"type":"apiKey","userProvided":true}"#, "https://a.com/?q={QUERY}&key={USER_API_KEY}")
+        XCTAssertEqual(inURL.search?.address(Ask(query: "x"), key: "a&b"), "https://a.com/?q=x&key=a%26b")
+        XCTAssertEqual(inURL.search?.headers(inURL.auth, key: "a&b").values.contains("a&b"), false)
+        XCTAssertFalse(try service(#"{"type":"none"}"#, "https://a.com/?q={QUERY}").needsKey)
+    }
+
+    func testListsUseTheAnswerFromTheSearch() throws {
+        let s = try XCTUnwrap(try parse(#"""
+        {"name":"L","search":{"request":{"url":"https://a.com/?q={QUERY}"},"response":{"resultsPath":"r","mapping":{"title":"t","subtitle":"s","seriesName":"n","seriesPosition":"p","rating":"x"}}},
+         "discover":{"sections":[{"id":"new","title":"New","request":{"url":"https://a.com/new"}}]}}
+        """#).service)
+        let show = try XCTUnwrap(try ServiceFormat.shows(Data(#"{"r":[{"t":"Book","s":"A tale","n":"Saga","p":2,"x":4.5}]}"#.utf8), call: s.sections[0].call, sourceURL: url).first)
+        XCTAssertEqual(show.description, "A tale\n\nSaga 2, rated 4.5 of 5")
+    }
+
+    func testAsksForAnISBNOnlyWhenThereIsOne() throws {
+        let call = try XCTUnwrap(try parse(#"{"name":"I","type":"stream","request":{"url":"https://a.com/{ISBN}"},"response":{"mapping":{"title":"t","url":"u"}}}"#).service?.search)
+        XCTAssertFalse(call.canAsk(Ask(query: "Dracula")))
+        XCTAssertEqual(call.address(Ask(query: "Dracula", isbn: "9780141439846")), "https://a.com/9780141439846")
+    }
+
+    func testFileNamesMatchTheBook() {
+        XCTAssertEqual(BookMatch.best("Dracula", "Bram Stoker", "Bram Stoker - Dracula (Unabridged)", ""), 100)
+        XCTAssertEqual(BookMatch.best("Dracula", "Bram Stoker", "Someone Else - Other", ""), 0)
+    }
+
+    func testRefusesTorrentOnlySources() {
+        XCTAssertThrowsError(try parse(#"{"type":"stream","name":"T","request":{"url":"https://a.com/q?x={TITLE}"},"response":{"mapping":{"title":"name","magnetUrl":"m"}}}"#))
+    }
+
     func testReadsNestedFieldsTemplatesAndFeeds() throws {
         let s = try parse(#"""
         {"name":"N","search":{"kind":"audiobook","request":{"url":"https://a.com/find","params":{"q":"{query}"}},

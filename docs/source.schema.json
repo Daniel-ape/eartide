@@ -13,6 +13,11 @@
         "required": [
           "discover"
         ]
+      },
+      {
+        "required": [
+          "request"
+        ]
       }
     ]
   },
@@ -127,7 +132,6 @@
               "type": "object",
               "required": [
                 "request",
-                "response",
                 "title"
               ],
               "properties": {
@@ -228,6 +232,109 @@
             "type": "integer"
           },
           "retryAfterMs": {
+            "type": "integer"
+          }
+        }
+      },
+      "type": {
+        "enum": [
+          "directDownload",
+          "stream"
+        ]
+      },
+      "request": {
+        "type": "object",
+        "required": [
+          "url"
+        ],
+        "properties": {
+          "url": {
+            "type": "string",
+            "pattern": "^https?://"
+          },
+          "method": {
+            "enum": [
+              "GET",
+              "POST"
+            ]
+          },
+          "headers": {
+            "type": "object",
+            "additionalProperties": {
+              "type": [
+                "string",
+                "number",
+                "boolean"
+              ]
+            }
+          },
+          "params": {
+            "type": "object",
+            "additionalProperties": {
+              "type": [
+                "string",
+                "number",
+                "boolean"
+              ]
+            }
+          },
+          "body": {
+            "type": [
+              "string",
+              "object"
+            ]
+          },
+          "timeout": {
+            "type": "number"
+          }
+        }
+      },
+      "response": {
+        "type": "object",
+        "required": [
+          "mapping"
+        ],
+        "properties": {
+          "type": {
+            "const": "json"
+          },
+          "resultsPath": {
+            "type": "string"
+          },
+          "mapping": {
+            "type": "object",
+            "required": [
+              "title"
+            ],
+            "additionalProperties": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "auth": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "enum": [
+              "none",
+              "apiKey",
+              "bearer",
+              "basic"
+            ]
+          },
+          "headerName": {
+            "type": "string"
+          },
+          "userProvided": {
+            "type": "boolean"
+          }
+        }
+      },
+      "pagination": {
+        "type": "object",
+        "properties": {
+          "startAt": {
             "type": "integer"
           }
         }

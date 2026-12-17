@@ -2,16 +2,17 @@
 
 Anyone can make a source for Eartide. A source is one JSON file. Put it online (GitHub works well) and share the link, or send the file itself.
 
-In the app: **Settings > Sources**. Paste the link and tap **Add link**, or tap **Choose file**.
+In the app: **Settings > Sources**. Paste the link and tap **Add link**, tap **Choose file**, or copy the text of a file and tap **Paste JSON**. `//` comments in the file are fine.
 
 Links are read again every six hours, so changes reach everyone who has added them. A file picked on the phone does not update by itself.
 
-There are three types:
+There are four types:
 
 | Type | What it does |
 |---|---|
 | `provider` | Brings podcasts and audiobooks into the app |
 | `metadata` | Improves shows that already exist: cover, title, author, description, category |
+| `directDownload` or `stream` | Finds the sound for a title. Same format as a Pageturner download source |
 | A search source | Asks another service: search, and lists with covers. It has `search` or `discover` instead of `type` |
 
 ## Provider
@@ -141,7 +142,7 @@ Every item in `discover.sections` has an `id`, a `title`, and the same `request`
 |---|---|
 | `url` | `{QUERY}` is replaced with what the user types |
 | `method`, `headers`, `body`, `params` | Optional. `GET` is the default |
-| `timeout` | Milliseconds, 15000 by default |
+| `timeout` | Milliseconds, 15000 by default and 120000 at most |
 
 `resultsPath` points to the list in the answer, for example `data.items`. The values in `mapping` are field names. They can go deeper (`author.name`, `authors[0].name`) or be put together (`https://example.com/covers/{id}.jpg`).
 
@@ -152,7 +153,8 @@ Every item in `discover.sections` has an `id`, a `title`, and the same `request`
 | `audio` | Link to one sound file with the whole title, when there is no feed |
 | `sample` | Link to a short sample |
 | `link` | Web page that the app can open |
-| `author`, `cover`, `description`, `genres`, `language`, `narrator`, `publisher`, `publishedYear`, `duration`, `kind` | Information that is shown |
+| `subtitle`, `author`, `cover`, `description`, `genres`, `language`, `narrator`, `publisher`, `publishedYear`, `seriesName`, `seriesPosition`, `rating`, `duration`, `kind` | Information that is shown |
+| `durationUnit` | Write `minutes` when `duration` is in minutes |
 | `id`, `isbn`, `asin` | What identifies the title |
 
 A result without `feed` and `audio` gets a page with its information, but it can't be played. Services that only describe books, such as Apple's audiobook store, work like that. For them the app also plays the sample when the service has one.
@@ -160,6 +162,38 @@ A result without `feed` and `audio` gets a page with its information, but it can
 When a search source only knows about a title, the title's page has a **Sources** tab. There the app asks every other source for the same title and author, and lists the ones that have the whole sound: a `feed`, an `audio` link, or a show in a provider. `examples/search-librivox.json` is one that does.
 
 What the user searches for is sent to the service. Lists are loaded again after twelve hours. Torrent sources and services that answer with web pages are not supported.
+
+## Pageturner files
+
+Both kinds of files for Pageturner can be added as they are. A metadata provider is a search source. A download source with the type `directDownload` or `stream` looks like this:
+
+```json
+{
+  "id": "my-files",
+  "name": "My files",
+  "version": "1.0.0",
+  "type": "directDownload",
+  "auth": { "type": "bearer", "userProvided": true },
+  "request": { "method": "GET", "url": "https://example.com/find?title={TITLE}&author={AUTHOR}" },
+  "response": {
+    "type": "json",
+    "resultsPath": "results",
+    "mapping": { "title": "name", "author": "writer", "url": "file", "format": "format" }
+  }
+}
+```
+
+The app asks it when someone searches, and in the **Sources** tab of a title without the whole sound. `url` has to be a link to one sound file. Archives such as zip and rar are left out.
+
+| Part | In Eartide |
+|---|---|
+| `auth` | `apiKey`, `bearer` or `basic`. The user adds the key under **Your sources**. It is encrypted on the device and sent only to the addresses in the file. `{USER_API_KEY}` puts it in the address, a header or the body instead |
+| `{QUERY}`, `{TITLE}`, `{AUTHOR}`, `{ISBN}`, `{ASIN}`, `{PAGE}` | Filled in. ISBN and ASIN only when the title has one |
+| `{NARRATOR}`, `{YEAR}`, `{SERIES}`, `{SERIES_POSITION}` | Always empty |
+| `discover` without `response` | Read in the same way as `search` |
+| `pagination` | Only the first page is read, from `startAt` |
+| `matching` | Not used. Eartide compares title and author itself |
+| `type`: `torrent`, `magnetUrl`, `infoHash` | Not supported, and there is no debrid |
 
 ## Good to know
 

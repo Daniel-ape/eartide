@@ -33,4 +33,12 @@ object BookMatch {
         val same = 200 * a.count { it in b } / (a.size + b.size)
         return if (same < 70) 0 else if (known) same else same * 9 / 10
     }
+
+    /** Some services only have a file name, such as "Bram Stoker - Dracula" */
+    fun best(title: String, author: String, otherTitle: String, otherAuthor: String): Int {
+        val whole = score(title, author, otherTitle, otherAuthor)
+        val parts = otherTitle.split(Regex("""\s[-–—]\s"""))
+        if (otherAuthor.isNotBlank() || parts.size < 2 || author.isBlank()) return whole
+        return maxOf(whole, parts.indices.maxOf { i -> score(title, author, parts[i], (parts - parts[i]).joinToString(" ")) })
+    }
 }

@@ -26,7 +26,9 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Podcasts
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.TravelExplore
@@ -72,6 +74,8 @@ fun SourcesScreen() {
     var link by rememberSaveable { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     var removing by remember { mutableStateOf<Source?>(null) }
+    var keying by remember { mutableStateOf<Source?>(null) }
+    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
 
     fun add(work: suspend () -> Source) {
         error = null
@@ -140,16 +144,58 @@ fun SourcesScreen() {
                         Text("Choose file", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
+                Row(
+                    Modifier.padding(top = 10.dp).fillMaxWidth().height(50.dp).clip(CircleShape).background(W.card2).pressable {
+                        val text = clipboard.getText()?.text?.trim().orEmpty()
+                        if (text.isEmpty()) error = "Copy the JSON text first, then tap Paste JSON." else add { Sources.addFile(text.toByteArray()) }
+                    },
+                    horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Rounded.ContentPaste, null, tint = Color.White, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Paste JSON", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                }
             }
             if (Sources.list.isNotEmpty()) {
                 item { Text("Your sources", fontSize = 21.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 32.dp, bottom = 12.dp)) }
-                items(Sources.list.toList(), key = { it.url }) { s -> SourceCard(s) { removing = s } }
+                items(Sources.list.toList(), key = { it.url }) { s -> SourceCard(s, onKey = { keying = s }) { removing = s } }
             }
             item {
                 Text("Sources are made by other people. Only add ones you trust and that are allowed to share the audio. If a source can search, your search words are sent to its service.",
                     fontSize = 13.sp, lineHeight = 19.sp, color = W.secondary, modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 18.dp))
             }
         }
+    }
+
+    keying?.let { s ->
+        var key by remember(s.url) { mutableStateOf("") }
+        val hosts = s.parsed.service?.hosts.orEmpty().joinToString(", ")
+        AlertDialog(
+            onDismissRequest = { keying = null },
+            containerColor = W.card2,
+            title = { Text("Key for ${s.parsed.name}") },
+            text = {
+                Column {
+                    Text(if (s.parsed.service?.auth?.type == "basic") "Write it as name:password. It is stored only on this phone and sent only to $hosts."
+                        else "You get it from the service. It is stored only on this phone and sent only to $hosts.")
+                    Spacer(Modifier.height(14.dp))
+                    BasicTextField(
+                        value = key, onValueChange = { key = it.replace("\n", "") }, singleLine = true,
+                        textStyle = TextStyle(color = Color.White, fontSize = 16.sp, fontFamily = Inter), cursorBrush = SolidColor(W.accent),
+                        visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
+                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(W.card).padding(16.dp).semantics { contentDescription = "Key" },
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = key.isNotBlank(), onClick = {
+                    runCatching { Sources.setKey(s, key) }.onFailure { EartideApp.toast("The key could not be saved") }
+                    keying = null
+                }) { Text("Save", color = if (key.isNotBlank()) W.accent else W.secondary) }
+            },
+            dismissButton = { TextButton(onClick = { keying = null }) { Text("Cancel", color = Color.White) } },
+        )
     }
 
     removing?.let { s ->
@@ -165,18 +211,23 @@ fun SourcesScreen() {
 }
 
 @Composable
-private fun SourceCard(s: Source, onRemove: () -> Unit) {
+private fun SourceCard(s: Source, onKey: () -> Unit, onRemove: () -> Unit) {
     val shape = RoundedCornerShape(20.dp)
     Row(
         Modifier.padding(bottom = 10.dp).fillMaxWidth().clip(shape).background(W.card).border(1.dp, W.line, shape)
             .padding(start = 14.dp, end = 10.dp, top = 12.dp, bottom = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(if (s.isMetadata) Icons.Rounded.AutoAwesome else if (s.parsed.service != null) Icons.Rounded.TravelExplore else Icons.Rounded.Podcasts, null, tint = if (s.enabled) W.accent else W.secondary, modifier = Modifier.size(24.dp))
+        Icon(if (s.isMetadata) Icons.Rounded.AutoAwesome else if (s.parsed.service?.search?.sound == true) Icons.Rounded.GraphicEq else if (s.parsed.service != null) Icons.Rounded.TravelExplore else Icons.Rounded.Podcasts, null, tint = if (s.enabled) W.accent else W.secondary, modifier = Modifier.size(24.dp))
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             Text(s.parsed.name, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(if (s.isMetadata) "Metadata for ${s.parsed.contents}" else if (s.parsed.service != null) s.parsed.contents else "Provider, ${s.parsed.contents}", fontSize = 13.sp, color = W.secondary, modifier = Modifier.padding(top = 2.dp))
+            if (s.parsed.service?.needsKey == true) {
+                val lacks = Sources.lacksKey(s)
+                Text(if (lacks) "Add your key" else "Change key", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = if (lacks) W.accent else W.secondary,
+                    modifier = Modifier.pressable(onClick = onKey).padding(top = 8.dp, bottom = 8.dp, end = 12.dp))
+            }
             s.error?.let { Text(it, fontSize = 13.sp, color = Color(0xFFFFB454), maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp)) }
         }
         SmallCircleIcon(Icons.Rounded.Delete, "Remove ${s.parsed.name}", tint = W.secondary, size = 44, background = Color.Transparent, onClick = onRemove)

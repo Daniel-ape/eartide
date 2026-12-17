@@ -108,7 +108,62 @@ class SourceFormatTest {
         assertTrue(show.toPodcast().isAudiobook)
     }
 
+    private val sound = """{ // a Pageturner download source
+      "id":"d","name":"Files","version":"1.0.0","type":"directDownload",
+      "auth":{"type":"bearer","headerName":"Authorization","userProvided":true},
+      "request":{"method":"POST","url":"https://a.com/find?p={PAGE}","body":{"t":"{TITLE}","a":"{AUTHOR}"},"timeout":60000},
+      "response":{"type":"json","resultsPath":"hits","mapping":{"title":"name","url":"file","format":"ext","duration":"min","durationUnit":"minutes",}},
+      "pagination":{"type":"page","paramName":"p","startAt":0}, /* the end */
+    }"""
+
+    @Test fun readsPageturnerDownloadSources() {
+        val s = SourceFormat.parse(sound, url)
+        assertEquals("Audio search", s.contents)
+        val service = s.service!!
+        assertTrue(service.needsKey)
+        assertEquals(setOf("a.com"), service.hosts)
+        val call = service.search!!
+        val ask = Ask("Say \"{AUTHOR}\"", "Ann")
+        assertEquals("https://a.com/find?p=0", call.address(ask))
+        val body = org.json.JSONObject(call.payload(ask)!!)
+        assertEquals("Say \"{AUTHOR}\"", body.getString("t"))
+        assertEquals("Ann", body.getString("a"))
+        assertEquals("Bearer abc", call.headers(service.auth, "abc")["Authorization"])
+        val shows = ServiceFormat.shows("""{"hits":[{"name":"Ann - Whale","file":"/w.mp3","min":90},{"name":"Zip","file":"/w.zip"},{"name":"Rar","file":"/x","ext":"rar"},{"name":"No link"}]}""", call, url)
+        assertEquals(listOf("Ann - Whale"), shows.map { it.title })
+        assertEquals("https://a.com/w.mp3", shows[0].episodes.single().audioUrl)
+        assertEquals(5400.0, shows[0].episodes.single().duration!!, 0.01)
+        assertTrue(shows[0].toPodcast().isAudiobook && !shows[0].isSample && shows[0].link == null)
+    }
+
+    @Test fun putsTheKeyWhereTheServiceWantsIt() {
+        fun service(auth: String, address: String) = SourceFormat.parse("""{"name":"K","auth":$auth,"search":{"request":{"url":"$address"},"response":{"mapping":{"title":"t"}}}}""", url).service!!
+        val header = service("""{"type":"apiKey","headerName":"X-Key","userProvided":true}""", "https://a.com/?q={QUERY}")
+        assertEquals("k", header.search!!.headers(header.auth, "k")["X-Key"])
+        val basic = service("""{"type":"basic"}""", "https://a.com/?q={QUERY}")
+        assertEquals("Basic YTpi", basic.search!!.headers(basic.auth, "a:b")["Authorization"])
+        val inUrl = service("""{"type":"apiKey","userProvided":true}""", "https://a.com/?q={QUERY}&key={USER_API_KEY}")
+        assertEquals("https://a.com/?q=x&key=a%26b", inUrl.search!!.address(Ask("x"), "a&b"))
+        assertTrue(inUrl.search!!.headers(inUrl.auth, "a&b").values.none { it == "a&b" })
+        assertTrue(!service("""{"type":"none"}""", "https://a.com/?q={QUERY}").needsKey)
+    }
+
+    @Test fun listsUseTheAnswerFromTheSearch() {
+        val s = SourceFormat.parse("""{"name":"L","search":{"request":{"url":"https://a.com/?q={QUERY}"},"response":{"resultsPath":"r","mapping":{"title":"t","subtitle":"s","seriesName":"n","seriesPosition":"p","rating":"x"}}},
+          "discover":{"sections":[{"id":"new","title":"New","request":{"url":"https://a.com/new"}}]}}""", url).service!!
+        val show = ServiceFormat.shows("""{"r":[{"t":"Book","s":"A tale","n":"Saga","p":2,"x":4.5}]}""", s.sections.single().call, url).single()
+        assertEquals("A tale\n\nSaga 2, rated 4.5 of 5", show.description)
+    }
+
+    @Test fun asksForAnIsbnOnlyWhenThereIsOne() {
+        val call = SourceFormat.parse("""{"name":"I","type":"stream","request":{"url":"https://a.com/{ISBN}"},"response":{"mapping":{"title":"t","url":"u"}}}""", url).service!!.search!!
+        assertTrue(!call.canAsk(Ask("Dracula")))
+        assertEquals("https://a.com/9780141439846", call.address(Ask("Dracula", isbn = "9780141439846")))
+    }
+
     @Test fun findsTheSameBook() {
+        assertEquals(100, BookMatch.best("Dracula", "Bram Stoker", "Bram Stoker - Dracula (Unabridged)", ""))
+        assertEquals(0, BookMatch.best("Dracula", "Bram Stoker", "Someone Else - Other", ""))
         assertEquals("Whale", BookMatch.query("The Whale: A Novel (Unabridged)"))
         assertEquals("Moby Dick", BookMatch.query("Moby-Dick"))
         assertEquals(100, BookMatch.score("Moby-Dick (Unabridged)", "Herman Melville", "Moby Dick, or the Whale", "Herman Melville"))
@@ -120,6 +175,7 @@ class SourceFormatTest {
     }
 
     @Test fun refusesOtherKindsOfServices() {
+        rejects("""{"type":"stream","name":"T","request":{"url":"https://a.com/q?x={TITLE}"},"response":{"mapping":{"title":"name","magnetUrl":"m"}}}""")
         rejects("""{"type":"torrent","name":"T","request":{"url":"https://a.com/q?x={TITLE}"},"response":{"mapping":{"title":"name","infoHash":"h"}}}""")
         rejects("""{"name":"X","search":{"request":{"url":"https://a.com/?q={QUERY}"},"response":{"type":"html"}}}""")
         rejects("""{"name":"X","search":{"request":{"url":"file:///etc"},"response":{}}}""")

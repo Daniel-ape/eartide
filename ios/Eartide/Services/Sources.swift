@@ -52,6 +52,7 @@ struct ParsedSource {
     /// "3 shows" or "Search and 8 lists"
     var contents: String {
         guard let service else { return shows.count == 1 ? "1 show" : "\(shows.count) shows" }
+        if service.search?.sound == true { return "Audio search" }
         let n = service.sections.count
         if service.search == nil { return n == 1 ? "1 list" : "\(n) lists" }
         return n == 0 ? "Search" : "Search and " + (n == 1 ? "1 list" : "\(n) lists")
@@ -118,12 +119,13 @@ enum SourceFormat {
 
     static func parse(_ raw: String, url: String) throws -> ParsedSource {
         let clean = raw.hasPrefix("\u{FEFF}") ? String(raw.dropFirst()) : raw
-        guard let root = try? JSONSerialization.jsonObject(with: Data(clean.utf8)) else { throw SourceError("The file is not valid JSON.") }
+        // The second try allows comments and commas at the end of lists, which people often leave in files they write by hand
+        guard let root = (try? JSONSerialization.jsonObject(with: Data(clean.utf8))) ?? (try? JSONSerialization.jsonObject(with: Data(clean.utf8), options: .json5Allowed)) else { throw SourceError("The file is not valid JSON.") }
         let head = root as? [String: Any]
         let host = url.hasPrefix("http") ? URL(string: url)?.host() : nil
         if let head {
             if ["torrent", "magnet", "usenet", "nzb"].contains((head["type"] as? String)?.lowercased() ?? "") {
-                throw SourceError("Eartide can't use torrent or download sources.")
+                throw SourceError(ServiceFormat.noTorrents)
             }
             if !(head["shows"] is [Any]), ServiceFormat.isService(head) {
                 return ParsedSource(type: "service", name: text(head, "name", "title") ?? host ?? "My source", author: text(head, "author"),
@@ -132,7 +134,7 @@ enum SourceFormat {
         }
         // Also accepts a bare list of shows
         guard let list = (root as? [Any]) ?? (head?["shows"] as? [Any]) ?? (head?["podcasts"] as? [Any]) else {
-            throw SourceError("The file has no \"shows\", \"search\" or \"discover\".")
+            throw SourceError("The file has no \"shows\", \"search\", \"discover\" or \"request\".")
         }
         let type = (head?["type"] as? String)?.lowercased() ?? ""
         guard ["", "provider", "metadata"].contains(type) else { throw SourceError("\"type\" must be \"provider\" or \"metadata\".") }
@@ -250,6 +252,7 @@ final class Sources {
     private var items: [String: SourceShow] = [:]
     @ObservationIgnored private var calls: [String: [Date]] = [:]
     private(set) var isLoadingRows = false
+    private var keyChanges = 0
     private var itemsFile: URL { dir.appendingPathComponent("items.cache") }
 
     private struct Stored: Codable {
@@ -375,18 +378,43 @@ final class Sources {
     func copies(_ s: Source, _ p: Podcast) async throws -> [Copy] {
         var shows = s.parsed.shows
         if let call = s.parsed.service?.search {
-            shows = try await ask(s, call, BookMatch.query(p.title))
+            let code = p.feedURL.split(separator: ":").last.map(String.init) ?? ""
+            shows = try await ask(s, call, Ask(query: BookMatch.query(p.title), author: p.author,
+                                               isbn: code.wholeMatch(of: /(97[89])?[0-9]{9}[0-9Xx]/) != nil ? code : "",
+                                               asin: code.wholeMatch(of: /B0[A-Z0-9]{8}/) != nil ? code : ""))
             remember(shows)
         }
         let whole = shows.filter { $0.feed != nil || (!$0.episodes.isEmpty && !$0.isSample) }
         let pods = whole.map { withMetadata($0.toPodcast()) }.filter { $0.isAudiobook == p.isAudiobook }
-        let scored = pods.map { Copy(podcast: $0, score: BookMatch.score(p.title, p.author, $0.title, $0.author)) }
+        let scored = pods.map { Copy(podcast: $0, score: BookMatch.best(p.title, p.author, $0.title, $0.author)) }
         return Array(scored.filter { $0.score > 0 }.sorted { $0.score > $1.score }.prefix(6))
     }
 
+    /// True until the user has added the key that the service wants
+    func lacksKey(_ s: Source) -> Bool {
+        _ = keyChanges
+        guard let v = s.parsed.service, v.needsKey else { return false }
+        return v.hosts.contains { SourceKeys.get(s.url, $0) == nil }
+    }
+
+    func setKey(_ s: Source, _ key: String) throws {
+        let key = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        let hosts = s.parsed.service?.hosts ?? []
+        SourceKeys.removeAll(s.url)
+        defer { keyChanges += 1 }
+        for h in hosts { try SourceKeys.set(s.url, h, key) }
+        if let i = list.firstIndex(where: { $0.url == s.url }) { list[i].error = nil }
+        Task { await loadRows(force: true) }
+    }
+
     /// Keeps to the number of questions per minute that the source asks for
-    private func ask(_ s: Source, _ call: ServiceCall, _ query: String) async throws -> [SourceShow] {
-        guard let service = s.parsed.service else { return [] }
+    private func ask(_ s: Source, _ call: ServiceCall, _ ask: Ask) async throws -> [SourceShow] {
+        guard let service = s.parsed.service, call.canAsk(ask) else { return [] }
+        var key = ""
+        if service.needsKey {
+            guard let k = SourceKeys.get(s.url, call.host) else { throw SourceError("Needs your own key. Add it in Settings > Sources.") }
+            key = k
+        }
         while true {
             let recent = (calls[s.url] ?? []).filter { Date().timeIntervalSince($0) < 60 }
             calls[s.url] = recent
@@ -394,11 +422,11 @@ final class Sources {
             try await Task.sleep(for: .seconds(max(0.5, 60 - Date().timeIntervalSince(first))))
         }
         calls[s.url, default: []].append(Date())
-        guard let url = URL(string: call.address(query)) else { throw SourceError("That is not a link.") }
+        guard let url = URL(string: call.address(ask, key: key)) else { throw SourceError("That is not a link.") }
         var req = URLRequest(url: url, timeoutInterval: call.timeout)
         req.httpMethod = call.method
-        req.httpBody = call.payload(query).map { Data($0.utf8) }
-        call.headers.forEach { req.setValue($1, forHTTPHeaderField: $0) }
+        req.httpBody = call.payload(ask, key: key).map { Data($0.utf8) }
+        call.headers(service.auth, key: key, ask: ask).forEach { req.setValue($1, forHTTPHeaderField: $0) }
         var (data, response) = try await URLSession.shared.data(for: req)
         if (response as? HTTPURLResponse)?.statusCode == 429 {
             try await Task.sleep(for: .seconds(service.retry))
@@ -406,7 +434,7 @@ final class Sources {
         }
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         // Some services answer "not found" when a search has no results
-        if status == 404 && !query.isEmpty { return [] }
+        if status == 404 && !ask.query.isEmpty { return [] }
         guard (200..<300).contains(status) else { throw SourceError("error \(status)") }
         guard data.count <= Self.maxBytes else { throw SourceError("The answer is too big.") }
         let answer = data
@@ -422,13 +450,13 @@ final class Sources {
         guard !isLoadingRows else { return }
         isLoadingRows = true
         defer { isLoadingRows = false }
-        for s in list where s.enabled {
+        for s in list where s.enabled && !lacksKey(s) {
             let due = (s.parsed.service?.sections ?? []).filter { force || Date().timeIntervalSince(loaded[s.url + "#" + $0.id]?.at ?? .distantPast) > 12 * 3600 }
             guard !due.isEmpty else { continue }
             var failure: String?
             for sec in due {
                 do {
-                    let shows = try await ask(s, sec.call, "")
+                    let shows = try await ask(s, sec.call, Ask(query: ""))
                     remember(shows)
                     loaded[s.url + "#" + sec.id] = Loaded(at: Date(), keys: shows.map(\.key))
                 } catch {
@@ -448,7 +476,7 @@ final class Sources {
     func search(_ query: String, books: Bool) async -> [Row] {
         var out: [Row] = []
         for s in list where s.enabled {
-            guard let call = s.parsed.service?.search, let shows = try? await ask(s, call, query) else { continue }
+            guard let call = s.parsed.service?.search, let shows = try? await ask(s, call, Ask(query: query)) else { continue }
             remember(shows)
             let pods = shows.map { withMetadata($0.toPodcast()) }.filter { $0.isAudiobook == books }
             if !pods.isEmpty { out.append(Row(id: s.url, title: s.parsed.name, podcasts: pods)) }
@@ -519,6 +547,8 @@ final class Sources {
 
     @discardableResult
     func addLink(_ input: String) async throws -> Source {
+        // Someone pasted the file itself
+        if let c = input.trimmingCharacters(in: .whitespacesAndNewlines).first, c == "{" || c == "[" { return try addFile(Data(input.utf8)) }
         let url = Self.normalize(input)
         if list.contains(where: { $0.url.lowercased() == url.lowercased() }) { throw SourceError("You have already added this source.") }
         isBusy = true
@@ -558,6 +588,7 @@ final class Sources {
         list.removeAll { $0.url == s.url }
         loaded = loaded.filter { !$0.key.hasPrefix(s.url + "#") }
         try? FileManager.default.removeItem(at: file(s.url))
+        SourceKeys.removeAll(s.url)
         changed(s)
     }
 

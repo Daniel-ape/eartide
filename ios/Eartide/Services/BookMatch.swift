@@ -41,4 +41,12 @@ enum BookMatch {
         let same = 200 * a.intersection(b).count / (a.count + b.count)
         return same < 70 ? 0 : known ? same : same * 9 / 10
     }
+
+    /// Some services only have a file name, such as "Bram Stoker - Dracula"
+    static func best(_ title: String, _ author: String, _ otherTitle: String, _ otherAuthor: String) -> Int {
+        let whole = score(title, author, otherTitle, otherAuthor)
+        let parts = otherTitle.split(separator: /\s[-–—]\s/).map(String.init)
+        guard otherAuthor.isEmpty, !author.isEmpty, parts.count > 1 else { return whole }
+        return parts.reduce(whole) { m, part in max(m, score(title, author, part, parts.filter { $0 != part }.joined(separator: " "))) }
+    }
 }

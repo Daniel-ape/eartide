@@ -7,6 +7,28 @@ struct SourceService {
     let sections: [ServiceSection]
     let perMinute: Int
     let retry: Double
+    var auth: ServiceAuth?
+
+    private var all: [ServiceCall] { (search.map { [$0] } ?? []) + sections.map(\.call) }
+    /// The user has to add a key of their own
+    var needsKey: Bool { auth?.userProvided == true || all.contains { $0.hasKeyHole } }
+    /// A key belongs to these addresses, and is never sent to another one
+    var hosts: [String] { Array(Set(all.map(\.host))).sorted() }
+}
+
+/// How the service wants the key
+struct ServiceAuth: Sendable {
+    let type: String
+    let header: String
+    let userProvided: Bool
+}
+
+/// What a source is asked for. A normal search only has the words.
+struct Ask: Sendable {
+    let query: String
+    var author = ""
+    var isbn = ""
+    var asin = ""
 }
 
 struct ServiceSection: Identifiable {
@@ -25,35 +47,89 @@ struct ServiceCall: Sendable {
     let mapping: [String: String]
     /// true = audiobooks, false = podcasts, nil = decided for every result
     let audiobook: Bool?
+    /// true = `url` in the mapping is the sound itself, not a web page
+    var sound = false
+    var firstPage = 1
 
-    /// The address with the search words in place
-    func address(_ query: String) -> String {
-        var ok = CharacterSet.alphanumerics.intersection(CharacterSet(charactersIn: Unicode.Scalar(0)..<Unicode.Scalar(128)))
-        ok.insert(charactersIn: "-_.* ")
-        let q = (query.addingPercentEncoding(withAllowedCharacters: ok) ?? query).replacingOccurrences(of: " ", with: "+")
-        return ServiceFormat.ascii(ServiceFormat.fill(url, q))
+    var host: String { URL(string: address(""))?.host()?.lowercased() ?? "" }
+    private var templates: [String] { [url, body ?? ""] }
+    var hasKeyHole: Bool { (templates + headers.values).contains { ServiceFormat.asksFor($0, "user_api_key") } }
+
+    /// False when the recipe only asks for an ISBN or ASIN and the title has none
+    func canAsk(_ ask: Ask) -> Bool {
+        func has(_ name: String) -> Bool { templates.contains { ServiceFormat.asksFor($0, name) } }
+        if ServiceFormat.words.contains(where: has) { return true }
+        if has("isbn") && !ask.isbn.isEmpty || has("asin") && !ask.asin.isEmpty { return true }
+        return !has("isbn") && !has("asin")
     }
 
-    func payload(_ query: String) -> String? {
+    /// The address with the search words in place
+    func address(_ query: String) -> String { address(Ask(query: query)) }
+    func address(_ ask: Ask, key: String = "") -> String {
+        var ok = CharacterSet.alphanumerics.intersection(CharacterSet(charactersIn: Unicode.Scalar(0)..<Unicode.Scalar(128)))
+        ok.insert(charactersIn: "-_.* ")
+        return ServiceFormat.ascii(ServiceFormat.fill(url, ask, key: key, page: firstPage) {
+            ($0.addingPercentEncoding(withAllowedCharacters: ok) ?? $0).replacingOccurrences(of: " ", with: "+")
+        })
+    }
+
+    func payload(_ ask: Ask, key: String = "") -> String? {
         guard let body else { return nil }
-        let quoted = (try? JSONEncoder().encode([query])).map { String(decoding: $0, as: UTF8.self).dropFirst(2).dropLast(2) } ?? ""
-        return ServiceFormat.fill(body, String(quoted))
+        return ServiceFormat.fill(body, ask, key: key, page: firstPage) { s in
+            (try? JSONEncoder().encode([s])).map { String(String(decoding: $0, as: UTF8.self).dropFirst(2).dropLast(2)) } ?? ""
+        }
+    }
+
+    /// The headers, with the key where the service wants it
+    func headers(_ auth: ServiceAuth?, key: String, ask: Ask = Ask(query: "")) -> [String: String] {
+        var out = headers.mapValues { ServiceFormat.fill($0, ask, key: key, page: firstPage) { $0 } }
+        if let auth, !key.isEmpty, !hasKeyHole {
+            switch auth.type {
+            case "bearer": out[auth.header] = "Bearer " + key
+            case "basic": out[auth.header] = "Basic " + Data(key.utf8).base64EncodedString()
+            default: out[auth.header] = key
+            }
+        }
+        return out
     }
 }
 
 /// Reads the recipe, and the answers from the service. The format is described in docs/SOURCES.md.
 enum ServiceFormat {
-    static func isService(_ o: [String: Any]) -> Bool { o["search"] is [String: Any] || o["discover"] != nil }
+    static func isService(_ o: [String: Any]) -> Bool { o["search"] is [String: Any] || o["discover"] != nil || isSound(o) }
 
-    private static func replace(_ s: String, _ pattern: String, _ with: String) -> String {
-        s.replacingOccurrences(of: #"\{\{?\s*(?:"# + pattern + #")\s*\}?\}"#, with: NSRegularExpression.escapedTemplate(for: with), options: [.regularExpression, .caseInsensitive])
+    /// A Pageturner download source: one `request`, and the answers have links to the sound
+    private static func isSound(_ o: [String: Any]) -> Bool { o["request"] is [String: Any] }
+
+    static let words = ["query", "search", "searchterm", "term", "q", "keyword", "title"]
+    static let noTorrents = "Eartide can't use torrent sources. Sources with direct links work."
+
+    static func asksFor(_ template: String, _ name: String) -> Bool {
+        template.matches(of: /\{\{?\s*([A-Za-z_]+)\s*\}?\}/).contains { $0.1.lowercased() == name }
     }
 
-    static func fill(_ template: String, _ query: String) -> String {
-        var s = replace(template, "page", "1")
-        s = replace(s, "offset", "0")
-        s = replace(s, "limit", "25")
-        return replace(s, "query|search|searchterm|term|q|keyword", query)
+    /// Everything is filled in at once, so that a title with {words} in it can't change the address
+    static func fill(_ template: String, _ ask: Ask, key: String, page: Int, write: (String) -> String) -> String {
+        template.replacing(/\{\{?\s*([A-Za-z_]+)\s*\}?\}/) { m -> String in
+            let name = m.1.lowercased()
+            if words.contains(name) { return write(ask.query) }
+            switch name {
+            case "author": return write(ask.author)
+            case "isbn": return write(ask.isbn)
+            case "asin": return write(ask.asin)
+            case "user_api_key": return write(key)
+            case "narrator", "year", "series", "series_position": return ""
+            case "page": return String(page)
+            case "offset": return "0"
+            case "limit": return "25"
+            default: return String(m.0)
+            }
+        }
+    }
+
+    /// Files that can't be played
+    private static func isNotSound(_ s: String) -> Bool {
+        s.range(of: #"(^|\.)(zip|rar|7z|tar|gz|epub|pdf|mobi|azw3?|torrent|nzb)([?#].*)?$"#, options: [.regularExpression, .caseInsensitive]) != nil
     }
 
     /// Letters such as å in an address have to be written as %C3%A5
@@ -79,9 +155,10 @@ enum ServiceFormat {
         }.sorted { $0.0 < $1.0 }
     }
 
-    private static func call(_ any: Any?, _ fallback: Bool?) throws -> ServiceCall? {
+    /// `search` is the answer that a list without one of its own reads in the same way
+    private static func call(_ any: Any?, _ fallback: Bool?, search: [String: Any]? = nil, sound: Bool = false) throws -> ServiceCall? {
         guard let o = any as? [String: Any], let req = o["request"] as? [String: Any] else { return nil }
-        let res = o["response"] as? [String: Any] ?? [:]
+        let res = o["response"] as? [String: Any] ?? search ?? [:]
         let type = (res["type"] as? String)?.lowercased() ?? ""
         guard type.isEmpty || type == "json" else { throw SourceError("This source reads \"\(type)\" answers. Eartide can only read \"json\".") }
         var url = (req["url"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
@@ -98,13 +175,46 @@ enum ServiceFormat {
         var headers = Dictionary(strings(req["headers"]), uniquingKeysWith: { a, _ in a })
         if !headers.keys.contains(where: { $0.lowercased() == "accept" }) { headers["Accept"] = "application/json" }
         if body != nil, !headers.keys.contains(where: { $0.lowercased() == "content-type" }) { headers["Content-Type"] = "application/json" }
-        let ms = (req["timeout"] as? NSNumber)?.doubleValue ?? 15000
+        let ms = (req["timeout"] as? NSNumber)?.doubleValue ?? (sound ? 30000 : 15000)
         return ServiceCall(url: url, method: (req["method"] as? String)?.uppercased() == "POST" ? "POST" : "GET", headers: headers, body: body,
-                           timeout: min(30, max(3, ms / 1000)), resultsPath: res["resultsPath"] as? String ?? res["results"] as? String ?? "",
-                           mapping: Dictionary(strings(res["mapping"]), uniquingKeysWith: { a, _ in a }), audiobook: kind(o["kind"]) ?? fallback)
+                           timeout: min(120, max(3, ms / 1000)), resultsPath: res["resultsPath"] as? String ?? res["results"] as? String ?? "",
+                           mapping: Dictionary(strings(res["mapping"] ?? search?["mapping"]), uniquingKeysWith: { a, _ in a }), audiobook: kind(o["kind"]) ?? fallback,
+                           sound: sound, firstPage: ((o["pagination"] as? [String: Any])?["startAt"] as? NSNumber)?.intValue ?? 1)
+    }
+
+    private static func auth(_ any: Any?) -> ServiceAuth? {
+        guard let o = any as? [String: Any] else { return nil }
+        let type: String
+        switch (o["type"] as? String)?.lowercased() {
+        case "bearer": type = "bearer"
+        case "basic": type = "basic"
+        case "apikey", "api_key", "api-key", "header": type = "apikey"
+        default: return nil
+        }
+        let header = (o["headerName"] as? String ?? "").trimmingCharacters(in: .whitespaces)
+        let fine = header.wholeMatch(of: /[A-Za-z0-9_\-]+/) != nil
+        return ServiceAuth(type: type, header: fine ? header : type == "apikey" ? "X-API-Key" : "Authorization", userProvided: o["userProvided"] as? Bool ?? true)
+    }
+
+    private static func parseSound(_ o: [String: Any]) throws -> SourceService {
+        guard let c = try call(o, kind(o["kind"]) ?? true, sound: true) else { throw SourceError("The file has no web address to ask.") }
+        guard ["url", "audio", "audioUrl", "streamUrl", "downloadUrl", "feed", "rss", "feedUrl"].contains(where: { c.mapping[$0]?.isEmpty == false }) else {
+            let torrent = c.mapping.keys.contains { ["magneturl", "magnet", "infohash"].contains($0.lowercased()) }
+            throw SourceError(torrent ? noTorrents : "The mapping has no \"url\" to the sound.")
+        }
+        return service(o, c, [])
+    }
+
+    private static func service(_ o: [String: Any], _ search: ServiceCall?, _ sections: [ServiceSection]) -> SourceService {
+        let rate = o["rateLimit"] as? [String: Any]
+        return SourceService(search: search, sections: sections,
+                             perMinute: min(120, max(1, (rate?["requestsPerMinute"] as? NSNumber)?.intValue ?? 30)),
+                             retry: min(30, max(0.5, ((rate?["retryAfterMs"] as? NSNumber)?.doubleValue ?? 3000) / 1000)), auth: auth(o["auth"]))
     }
 
     static func parse(_ o: [String: Any]) throws -> SourceService {
+        if !(o["search"] is [String: Any]) && o["discover"] == nil { return try parseSound(o) }
+        let answer = (o["search"] as? [String: Any])?["response"] as? [String: Any]
         let can = o["capabilities"] as? [String: Any]
         let fallback = kind(o["kind"])
         let search = can?["search"] as? Bool == false ? nil : try call(o["search"], fallback)
@@ -113,17 +223,14 @@ enum ServiceFormat {
         var sections: [ServiceSection] = []
         if can?["discover"] as? Bool != false {
             for (i, item) in list.enumerated() {
-                guard let s = item as? [String: Any], let c = try call(s, fallback) else { continue }
+                guard let s = item as? [String: Any], let c = try call(s, fallback, search: answer) else { continue }
                 let title = (s["title"] as? String) ?? (s["name"] as? String) ?? ""
                 let id = (s["id"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "\(i)"
                 if seen.insert(id).inserted { sections.append(ServiceSection(id: id, title: title.isEmpty ? "List \(i + 1)" : title, call: c)) }
             }
         }
         guard search != nil || !sections.isEmpty else { throw SourceError("The file has no search or lists that Eartide can use.") }
-        let rate = o["rateLimit"] as? [String: Any]
-        return SourceService(search: search, sections: Array(sections.prefix(40)),
-                             perMinute: min(120, max(1, (rate?["requestsPerMinute"] as? NSNumber)?.intValue ?? 30)),
-                             retry: min(30, max(0.5, ((rate?["retryAfterMs"] as? NSNumber)?.doubleValue ?? 3000) / 1000)))
+        return service(o, search, Array(sections.prefix(40)))
     }
 
     /// Follows a path such as "data.items[0].name"
@@ -164,7 +271,7 @@ enum ServiceFormat {
 
     private static func web(_ s: String?, _ base: String) -> String? {
         guard let s else { return nil }
-        let full = s.hasPrefix("//") ? "https:" + s : (s.contains("://") ? s : URL(string: s, relativeTo: URL(string: ascii(fill(base, ""))))?.absoluteString ?? "")
+        let full = s.hasPrefix("//") ? "https:" + s : (s.contains("://") ? s : URL(string: s, relativeTo: URL(string: ascii(fill(base, Ask(query: ""), key: "", page: 1) { $0 })))?.absoluteString ?? "")
         return full.lowercased().hasPrefix("http://") || full.lowercased().hasPrefix("https://") ? full : nil
     }
 
@@ -187,23 +294,31 @@ enum ServiceFormat {
             let author = pick("author", "authors", "artist")
             // Fields that Apple's services always have, also when the file does not mention them
             let feed = web(pick("feed", "rss", "feedUrl") ?? plain(item["feedUrl"]), call.url)
-            let audio = feed == nil ? web(pick("audio", "audioUrl"), call.url) : nil
+            let direct = pick("audio", "audioUrl") ?? (call.sound ? pick("streamUrl", "downloadUrl", "url") : nil)
+            let audio = feed == nil ? web(direct, call.url) : nil
+            // Only what can be played: no archives, books to read or torrents
+            if call.sound && feed == nil {
+                guard let audio, !isNotSound(audio), !isNotSound(pick("format") ?? "") else { return nil }
+            }
             let sample = feed == nil && audio == nil ? web(pick("sample", "preview", "previewUrl") ?? plain(item["previewUrl"]), call.url) : nil
-            let id = pick("id", "isbn", "asin") ?? SourceFormat.hash(title + "|" + (author ?? ""))
+            let id = pick("id", "isbn", "asin") ?? SourceFormat.hash(title + "|" + (author ?? "") + (call.sound ? "|" + (audio ?? "null") : ""))
             let key = feed ?? "item:" + SourceFormat.hash(sourceURL) + ":" + id
             guard seen.insert(key).inserted else { return nil }
             let cover = bigCover(web(pick("cover", "image", "artwork"), call.url))
             let year = pick("publishedYear", "year", "releaseDate").flatMap { y in y.range(of: #"\d{4}"#, options: .regularExpression).map { String(y[$0]) } }
-            let extra = [pick("narrator", "narrators").map { "Read by " + $0 }, pick("publisher"), year].compactMap { $0 }.joined(separator: ", ")
-            let text = [pick("description", "summary")?.strippedHTML, extra].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "\n\n")
+            let series = pick("seriesName").map { $0 + (pick("seriesPosition").map { " " + $0 } ?? "") }
+            let rating = pick("rating").flatMap(Double.init).flatMap { $0 > 0 ? String(format: "rated %.1f of 5", $0) : nil }
+            let extra = [pick("narrator", "narrators").map { "Read by " + $0 }, series, pick("publisher"), year, rating].compactMap { $0 }.joined(separator: ", ")
+            let text = [pick("subtitle"), pick("description", "summary")?.strippedHTML, extra].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "\n\n")
             let genre = pick("genres", "genre", "category", "categories")?.split(separator: ",").first.map { $0.trimmingCharacters(in: .whitespaces) }
             var s = SourceShow(key: key, id: id, feed: feed, title: title, author: author, image: cover, description: text.isEmpty ? nil : text, category: genre,
                                language: pick("language"), audiobook: kind(pick("kind")) ?? call.audiobook ?? kind(item["wrapperType"]) ?? (feed == nil))
-            s.link = web(pick("link", "url", "webUrl") ?? plain(item["collectionViewUrl"]) ?? plain(item["trackViewUrl"]), call.url)
+            s.link = web(pick("link", "webUrl") ?? (call.sound ? nil : pick("url")) ?? plain(item["collectionViewUrl"]) ?? plain(item["trackViewUrl"]), call.url)
             s.isSample = sample != nil
+            let minutes = call.mapping["durationUnit"]?.lowercased().hasPrefix("min") == true
             if let sound = audio ?? sample {
                 s.episodes = [Episode(id: key + "#" + SourceFormat.hash(sound), podcastFeed: key, podcastTitle: title, title: audio != nil ? title : "Sample", summary: nil,
-                                      audioURL: sound, pubDate: nil, duration: audio != nil ? FeedParser.parseDuration(pick("duration")) : nil, artworkURL: cover)]
+                                      audioURL: sound, pubDate: nil, duration: audio != nil ? FeedParser.parseDuration(pick("duration")).map { minutes ? $0 * 60 : $0 } : nil, artworkURL: cover)]
             }
             return s
         }
