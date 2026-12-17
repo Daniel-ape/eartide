@@ -141,6 +141,19 @@ fun ExploreScreen(books: Boolean = false) {
     val categories = all.mapNotNull { Categories.name(it.category) }.distinct()
     val q = query.trim().lowercase()
 
+    // Lists and search from sources that ask another service
+    androidx.compose.runtime.LaunchedEffect(com.danielape.eartide.Sources.list.map { it.url + it.enabled }) { com.danielape.eartide.Sources.loadRows() }
+    val rows = com.danielape.eartide.Sources.rows(books)
+    var found by androidx.compose.runtime.remember { mutableStateOf<List<com.danielape.eartide.Sources.Row>>(emptyList()) }
+    var searching by androidx.compose.runtime.remember { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(q) {
+        if (q.length < 2 || !com.danielape.eartide.Sources.hasSearch) { found = emptyList(); searching = false; return@LaunchedEffect }
+        searching = true
+        kotlinx.coroutines.delay(500)
+        found = com.danielape.eartide.Sources.search(query.trim(), books)
+        searching = false
+    }
+
     LazyColumn(Modifier.fillMaxSize().screenBackground().statusBarsPadding(), contentPadding = PaddingValues(bottom = 24.dp + LocalDockHeight.current)) {
         item {
             ScreenHeader(if (books) "Audiobooks" else "Podcasts") {
@@ -150,6 +163,30 @@ fun ExploreScreen(books: Boolean = false) {
         item { SearchField(query, if (books) "Search audiobooks" else "Search podcasts", Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp)) { query = it } }
 
         when {
+            q.isNotEmpty() -> {
+                val hits = all.filter {
+                    it.title.lowercase().contains(q) || it.author.lowercase().contains(q) ||
+                        (Categories.name(it.category) ?: "").lowercase().contains(q)
+                }
+                item { Spacer(Modifier.height(8.dp)) }
+                items(hits, key = { "s" + it.feedUrl }) { CatalogRow(it) }
+                found.forEach { row ->
+                    item(key = "h" + row.id) { SectionHeader(row.title) }
+                    items(row.podcasts, key = { "f" + row.id + it.feedUrl }) { CatalogRow(it) }
+                }
+                if (searching) item {
+                    Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = W.accent) }
+                } else if (hits.isEmpty() && found.isEmpty()) item {
+                    EmptyState(Icons.Rounded.Search, "Inga träffar", if (books) "Inga ljudböcker matchar sökningen." else "Inga poddar matchar sökningen.")
+                }
+            }
+            all.isEmpty() && rows.isNotEmpty() -> {
+                if (books) bookToContinue(lib.inProgress.firstOrNull { it.podcastFeed.startsWith("item:") }) else item(key = "top-row") { TopChartsRow() }
+                sourceRows(rows)
+            }
+            all.isEmpty() && com.danielape.eartide.Sources.isLoadingRows && books -> item {
+                Box(Modifier.fillMaxWidth().padding(48.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = W.accent) }
+            }
             all.isEmpty() && catalog.state == Catalog.State.LOADING -> item {
                 Box(Modifier.fillMaxWidth().padding(48.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = W.accent) }
             }
@@ -165,15 +202,6 @@ fun ExploreScreen(books: Boolean = false) {
                     if (books) "No audiobooks yet" else "No podcasts yet",
                     "Add a source with a link or a JSON file, and its shows appear here.",
                 ) { AccentButton("Add a source") { Nav.push(Route.Sources) } }
-            }
-            q.isNotEmpty() -> {
-                val hits = all.filter {
-                    it.title.lowercase().contains(q) || it.author.lowercase().contains(q) ||
-                        (Categories.name(it.category) ?: "").lowercase().contains(q)
-                }
-                if (hits.isEmpty()) item { EmptyState(Icons.Rounded.Search, "Inga träffar", if (books) "Inga ljudböcker matchar sökningen." else "Inga poddar matchar sökningen.") }
-                item { Spacer(Modifier.height(8.dp)) }
-                items(hits, key = { "s" + it.feedUrl }) { CatalogRow(it) }
             }
             else -> {
                 if (books) bookToContinue(lib.inProgress.firstOrNull { e -> all.any { it.feedUrl == e.podcastFeed } })
@@ -197,6 +225,7 @@ fun ExploreScreen(books: Boolean = false) {
                 if (categories.isNotEmpty()) categoryTiles(all, books)
                 // Topplistor från Apple Podcasts, som spellistor med egna omslag
                 if (!books) item(key = "top-row") { TopChartsRow() }
+                sourceRows(rows)
                 // Som i Apple Podcasts: topplista i kolumner, nya poddar och en lista med kategorier
                 item { SectionHeader(if (books) "Ljudböcker i Eartide" else "Poddar i Eartide") }
                 item { ChartPager(all) }
@@ -210,6 +239,14 @@ fun ExploreScreen(books: Boolean = false) {
                 }
             }
         }
+    }
+}
+
+/** Every list from a search source as a row of covers */
+private fun androidx.compose.foundation.lazy.LazyListScope.sourceRows(rows: List<com.danielape.eartide.Sources.Row>) {
+    rows.forEach { row ->
+        item(key = "rh" + row.id) { SectionHeader(row.title) }
+        item(key = "rr" + row.id) { BookRow(row.podcasts, row.id) }
     }
 }
 

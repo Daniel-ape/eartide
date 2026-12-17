@@ -29,6 +29,7 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Podcasts
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.TravelExplore
 import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Switch
@@ -63,8 +64,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private fun shows(n: Int) = if (n == 1) "1 show" else "$n shows"
-
 /** Settings > Sources: add JSON files that bring podcasts into the app */
 @Composable
 fun SourcesScreen() {
@@ -81,7 +80,7 @@ fun SourcesScreen() {
                 val s = work()
                 link = ""
                 val extra = if (s.parsed.skipped > 0) ", ${s.parsed.skipped} skipped" else ""
-                EartideApp.toast("Added ${s.parsed.name}: ${shows(s.parsed.shows.size)}$extra")
+                EartideApp.toast("Added ${s.parsed.name}: ${s.parsed.contents.replaceFirstChar { it.lowercase() }}$extra")
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -103,6 +102,7 @@ fun SourcesScreen() {
             if (Sources.list.any { !it.isFile }) SmallCircleIcon(Icons.Rounded.Refresh, "Refresh sources") {
                 scope.launch {
                     val failed = Sources.refresh(force = true)
+                    Sources.loadRows(force = true)
                     EartideApp.toast(if (failed == 0) "Sources are up to date" else "$failed could not be refreshed")
                 }
             }
@@ -146,7 +146,7 @@ fun SourcesScreen() {
                 items(Sources.list.toList(), key = { it.url }) { s -> SourceCard(s) { removing = s } }
             }
             item {
-                Text("Sources are made by other people. Only add ones you trust and that are allowed to share the audio.",
+                Text("Sources are made by other people. Only add ones you trust and that are allowed to share the audio. If a source can search, your search words are sent to its service.",
                     fontSize = 13.sp, lineHeight = 19.sp, color = W.secondary, modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 18.dp))
             }
         }
@@ -172,11 +172,11 @@ private fun SourceCard(s: Source, onRemove: () -> Unit) {
             .padding(start = 14.dp, end = 10.dp, top = 12.dp, bottom = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(if (s.isMetadata) Icons.Rounded.AutoAwesome else Icons.Rounded.Podcasts, null, tint = if (s.enabled) W.accent else W.secondary, modifier = Modifier.size(24.dp))
+        Icon(if (s.isMetadata) Icons.Rounded.AutoAwesome else if (s.parsed.service != null) Icons.Rounded.TravelExplore else Icons.Rounded.Podcasts, null, tint = if (s.enabled) W.accent else W.secondary, modifier = Modifier.size(24.dp))
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             Text(s.parsed.name, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text((if (s.isMetadata) "Metadata for " else "Provider, ") + shows(s.parsed.shows.size), fontSize = 13.sp, color = W.secondary, modifier = Modifier.padding(top = 2.dp))
+            Text(if (s.isMetadata) "Metadata for ${s.parsed.contents}" else if (s.parsed.service != null) s.parsed.contents else "Provider, ${s.parsed.contents}", fontSize = 13.sp, color = W.secondary, modifier = Modifier.padding(top = 2.dp))
             s.error?.let { Text(it, fontSize = 13.sp, color = Color(0xFFFFB454), maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp)) }
         }
         SmallCircleIcon(Icons.Rounded.Delete, "Remove ${s.parsed.name}", tint = W.secondary, size = 44, background = Color.Transparent, onClick = onRemove)

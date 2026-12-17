@@ -63,4 +63,54 @@ class SourceFormatTest {
         rejects("""{"name":"No shows"}""")
         rejects("""{"type":"other","shows":["https://a.com/f"]}""")
     }
+
+    private val recipe = """{"id":"x","name":"iTunes (SE)","version":"1.0.0","icon":"book-open","capabilities":{"search":true,"discover":true},
+      "search":{"request":{"method":"GET","url":"https://itunes.apple.com/search?term={QUERY}&media=audiobook&limit=25","headers":{"Accept":"application/json"},"timeout":15000},
+        "response":{"type":"json","resultsPath":"results","mapping":{"title":"collectionName","author":"artistName","cover":"artworkUrl100","description":"description","isbn":"collectionId","publisher":"copyright","publishedYear":"releaseDate","genres":"primaryGenreName"}}},
+      "discover":{"sections":[{"id":"best","title":"Bästsäljare","request":{"url":"https://itunes.apple.com/search?term=bästsäljare+ljudbok"},"response":{"resultsPath":"results","mapping":{"title":"collectionName"}}}]},
+      "rateLimit":{"requestsPerMinute":20,"retryAfterMs":3000}}"""
+
+    @Test fun readsSearchSources() {
+        val s = SourceFormat.parse(recipe, url)
+        assertEquals("service", s.type)
+        assertEquals("Search and 1 list", s.contents)
+        val service = s.service!!
+        assertEquals(20, service.perMinute)
+        assertEquals("https://itunes.apple.com/search?term=sm%C3%A5+barn+%26+djur&media=audiobook&limit=25", service.search!!.address("små barn & djur"))
+        assertEquals("https://itunes.apple.com/search?term=b%C3%A4sts%C3%A4ljare+ljudbok", service.sections.single().call.address(""))
+    }
+
+    @Test fun readsAnswersFromAService() {
+        val call = SourceFormat.parse(recipe, url).service!!.search!!
+        val shows = ServiceFormat.shows("""{"resultCount":2,"results":[
+          {"wrapperType":"audiobook","collectionId":77,"collectionName":"Boken","artistName":"Anna","artworkUrl100":"https://is1-ssl.mzstatic.com/image/a/100x100bb.jpg","description":"En <b>bok</b>","copyright":"Forlaget","releaseDate":"2024-05-01T07:00:00Z","primaryGenreName":"Deckare","previewUrl":"https://a.com/p.m4a","collectionViewUrl":"https://books.apple.com/x"},
+          {"collectionName":"Utan ljud"},{"artistName":"No title"}]}""", call, url)
+        assertEquals(listOf("Boken", "Utan ljud"), shows.map { it.title })
+        val book = shows[0]
+        assertTrue(book.key.startsWith("item:") && book.key.endsWith(":77"))
+        assertTrue(book.toPodcast().isAudiobook && book.isSample)
+        assertEquals("https://is1-ssl.mzstatic.com/image/a/600x600bb.jpg", book.image)
+        assertEquals("En bok\n\nForlaget, 2024", book.description)
+        assertEquals("https://a.com/p.m4a", book.episodes.single().audioUrl)
+        assertEquals("https://books.apple.com/x", book.link)
+        assertTrue(shows[1].episodes.isEmpty())
+    }
+
+    @Test fun readsNestedFieldsTemplatesAndFeeds() {
+        val s = SourceFormat.parse("""{"name":"N","search":{"kind":"audiobook","request":{"url":"https://a.com/find","params":{"q":"{query}"}},
+          "response":{"resultsPath":"data.items","mapping":{"title":"info.name","author":"{people[0].first} {people[0].last}","feed":"rss","cover":"/img/{id}.jpg"}}}}""", url)
+        val call = s.service!!.search!!
+        assertEquals("https://a.com/find?q=moby+dick", call.address("moby dick"))
+        val show = ServiceFormat.shows("""{"data":{"items":[{"id":5,"info":{"name":"Moby Dick"},"people":[{"first":"Herman","last":"Melville"}],"rss":"https://a.com/5.xml"}]}}""", call, url).single()
+        assertEquals("https://a.com/5.xml", show.key)
+        assertEquals("Herman Melville", show.author)
+        assertEquals("https://a.com/img/5.jpg", show.image)
+        assertTrue(show.toPodcast().isAudiobook)
+    }
+
+    @Test fun refusesOtherKindsOfServices() {
+        rejects("""{"type":"torrent","name":"T","request":{"url":"https://a.com/q?x={TITLE}"},"response":{"mapping":{"title":"name","infoHash":"h"}}}""")
+        rejects("""{"name":"X","search":{"request":{"url":"https://a.com/?q={QUERY}"},"response":{"type":"html"}}}""")
+        rejects("""{"name":"X","search":{"request":{"url":"file:///etc"},"response":{}}}""")
+    }
 }

@@ -24,7 +24,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asAndroidPath
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
@@ -43,16 +48,27 @@ import com.danielape.eartide.shortDuration
 
 /** The logo: an E made of sound waves, drawn in a 100 x 100 box */
 @Composable
-fun EartideMark(color: Color, size: Dp, modifier: Modifier = Modifier) {
+fun EartideMark(color: Color, size: Dp, modifier: Modifier = Modifier, drawn: () -> Float = { 1f }) {
     Canvas(modifier.size(size)) {
         val k = this.size.minDimension / 100f
-        val p = Path().apply {
+        val whole = Path().apply {
             moveTo(24f, 22f); lineTo(24f, 78f)
             moveTo(24f, 22f); relativeCubicTo(9f, -9f, 17f, -9f, 26f, 0f); relativeCubicTo(9f, 9f, 17f, 9f, 26f, 0f)
             moveTo(24f, 50f); relativeCubicTo(7f, -8f, 14f, -8f, 21f, 0f); relativeCubicTo(7f, 8f, 14f, 8f, 19f, 1f)
             moveTo(24f, 78f); relativeCubicTo(9f, -9f, 17f, -9f, 26f, 0f); relativeCubicTo(9f, 9f, 17f, 9f, 26f, 0f)
         }
-        scale(k, k, pivot = Offset.Zero) {
+        // The stem is drawn first and then the three waves, one after the other
+        val done = drawn()
+        val p = if (done >= 1f) whole else Path().also { out ->
+            val measure = android.graphics.PathMeasure(whole.asAndroidPath(), false)
+            var i = 0
+            do {
+                val part = ((done - i * 0.12f) / 0.64f).coerceIn(0f, 1f)
+                if (part > 0f) measure.getSegment(0f, measure.length * part, out.asAndroidPath(), true)
+                i++
+            } while (measure.nextContour())
+        }
+        if (done > 0f) scale(k, k, pivot = Offset.Zero) {
             drawPath(p, color, style = Stroke(width = 11.5f, cap = StrokeCap.Round, join = StrokeJoin.Round))
         }
     }
@@ -66,13 +82,36 @@ fun EartideIcon(size: Dp) {
     }
 }
 
-/** A thin line that shows how much has been played */
+/** The tide line: what you have heard is a wave, what is left is still water */
 @Composable
-fun PlayedBar(fraction: Float, modifier: Modifier = Modifier) {
-    Box(modifier.fillMaxWidth().height(4.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.17f))) {
-        Box(Modifier.fillMaxWidth(fraction.coerceIn(0f, 1f)).fillMaxHeight().clip(CircleShape).background(W.accent))
+fun WaveLine(
+    fraction: Float, modifier: Modifier = Modifier, color: Color = W.accent, rest: Color = Color.White.copy(alpha = 0.2f),
+    amplitude: Dp = 2.8.dp, wavelength: Dp = 18.dp, stroke: Dp = 3.6.dp, knob: Dp = 0.dp,
+) {
+    Canvas(modifier.fillMaxWidth().height(maxOf(amplitude * 2 + stroke, knob) + 2.dp)) {
+        val a = amplitude.toPx()
+        val w = stroke.toPx()
+        val y = size.height / 2
+        val start = w / 2
+        val end = (size.width * fraction.coerceIn(0f, 1f)).coerceIn(start, size.width - w / 2)
+        if (end < size.width - w / 2) drawLine(rest, Offset(end, y), Offset(size.width - w / 2, y), w, StrokeCap.Round)
+        val path = Path().apply { moveTo(start, y) }
+        val len = wavelength.toPx()
+        var x = start
+        while (x < end) {
+            // The wave gets calm just before the place where you are
+            val calm = minOf(1f, (end - x) / (len * 0.6f))
+            path.lineTo(x, y + a * calm * kotlin.math.sin((x - start) / len * 2 * Math.PI).toFloat())
+            x += 2f
+        }
+        path.lineTo(end, y)
+        if (fraction > 0f) drawPath(path, color, style = Stroke(w, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        if (knob > 0.dp) drawCircle(color, knob.toPx() / 2, Offset(end.coerceIn(knob.toPx() / 2, size.width - knob.toPx() / 2), y))
     }
 }
+
+@Composable
+fun PlayedBar(fraction: Float, modifier: Modifier = Modifier) = WaveLine(fraction, modifier)
 
 fun playedFraction(e: Episode): Float {
     val player = EartideApp.player
@@ -180,21 +219,36 @@ private fun WaveSign(color: Color) {
     }
 }
 
+/** What you were listening to, in the colors of its cover. One tap continues. */
 @Composable
-fun ContinueCard(e: Episode) {
-    val shape = RoundedCornerShape(20.dp)
+fun HeroCard(e: Episode, modifier: Modifier = Modifier) {
+    val cover = rememberCoverPalette(e.artworkUrl)
+    val top = cover?.top ?: W.card2
     Column(
-        Modifier.width(240.dp).clip(shape).background(W.card).border(1.dp, W.line, shape).pressable { playAndOpen(e) }.padding(10.dp),
+        modifier.clip(RoundedCornerShape(30.dp))
+            .background(Brush.linearGradient(listOf(lerp(top, Color.White, 0.10f), lerp(top, Color.Black, 0.42f))))
+            .pressable { playAndOpen(e) }.padding(14.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Artwork(e.artworkUrl, 60.dp, 13.dp)
-            Spacer(Modifier.width(12.dp))
+            Artwork(e.artworkUrl, 92.dp, 19.dp)
+            Spacer(Modifier.width(14.dp))
             Column {
-                Text(e.title, fontSize = 15.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(remainingLabel(e), fontSize = 13.sp, color = W.secondary, maxLines = 1, modifier = Modifier.padding(top = 3.dp))
+                Text(e.title, fontSize = 19.sp, lineHeight = 23.sp, letterSpacing = (-0.3).sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(e.podcastTitle, fontSize = 14.sp, color = Color.White.copy(alpha = 0.8f), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
             }
         }
-        PlayedBar(playedFraction(e), Modifier.padding(top = 11.dp))
+        Row(Modifier.padding(top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                WaveLine(playedFraction(e), color = cover?.accent ?: Color.White, rest = Color.White.copy(alpha = 0.26f), amplitude = 4.dp, wavelength = 24.dp, stroke = 4.5.dp)
+                Text(remainingLabel(e), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Color.White.copy(alpha = 0.88f), modifier = Modifier.padding(top = 5.dp))
+            }
+            Spacer(Modifier.width(14.dp))
+            Box(
+                Modifier.size(54.dp).clip(CircleShape).background(Color.White).pressable(haptic = true) { playAndOpen(e) }
+                    .semantics { contentDescription = "Continue ${e.title}" },
+                contentAlignment = Alignment.Center,
+            ) { Icon(Icons.Rounded.PlayArrow, null, tint = Color.Black, modifier = Modifier.size(32.dp)) }
+        }
     }
 }
 
@@ -249,7 +303,7 @@ fun LazyListScope.bookToContinue(e: Episode?) {
             Column {
                 Text(e.podcastTitle, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(e.title, fontSize = 14.sp, color = W.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 3.dp))
-                PlayedBar(playedFraction(e), Modifier.padding(vertical = 12.dp))
+                PlayedBar(playedFraction(e), Modifier.padding(vertical = 9.dp))
                 Row(
                     Modifier.height(44.dp).clip(CircleShape).background(Color.White).pressable(haptic = true) { playAndOpen(e) }.padding(horizontal = 18.dp),
                     verticalAlignment = Alignment.CenterVertically,

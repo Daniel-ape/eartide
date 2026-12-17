@@ -121,9 +121,10 @@ fun HomeScreen() {
                 }
             }
 
-            val cont = lib.inProgress
+            // What you were listening to comes first. The one that plays now is already at the bottom.
+            val cont = lib.inProgress.filter { it.id != EartideApp.player.current?.id }.take(8)
+            if (cont.isNotEmpty()) continueRow(cont)
             if (subs.isEmpty()) {
-                if (cont.isNotEmpty()) continueRow(cont)
                 welcome()
                 return@LazyColumn
             }
@@ -133,7 +134,6 @@ fun HomeScreen() {
             }
             item { YourPodcasts(subs.take(6)) }
             item { PickCard() }
-            if (cont.isNotEmpty()) continueRow(cont)
 
             if (fresh.isNotEmpty()) {
                 item { SectionHeader("New for you") }
@@ -189,10 +189,13 @@ fun HomeScreen() {
 }
 
 private fun androidx.compose.foundation.lazy.LazyListScope.continueRow(list: List<Episode>) {
-    item { SectionHeader("Continue listening") }
-    item {
-        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            items(list, key = { "c" + it.id }) { ContinueCard(it) }
+    item(key = "continue") {
+        val state = androidx.compose.foundation.lazy.rememberLazyListState()
+        LazyRow(
+            state = state, flingBehavior = androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior(state),
+            contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(top = 20.dp),
+        ) {
+            items(list, key = { "c" + it.id }) { HeroCard(it, if (list.size == 1) Modifier.fillParentMaxWidth() else Modifier.fillParentMaxWidth(0.9f)) }
         }
     }
 }

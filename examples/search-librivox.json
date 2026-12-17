@@ -1,0 +1,21 @@
+{
+  "name": "LibriVox",
+  "kind": "audiobook",
+  "search": {
+    "request": {
+      "url": "https://librivox.org/api/feed/audiobooks?title=^{QUERY}&format=json&limit=25"
+    },
+    "response": {
+      "resultsPath": "books",
+      "mapping": {
+        "id": "id",
+        "title": "title",
+        "author": "{authors[0].first_name} {authors[0].last_name}",
+        "description": "description",
+        "feed": "url_rss",
+        "year": "copyright_year",
+        "language": "language"
+      }
+    }
+  }
+}

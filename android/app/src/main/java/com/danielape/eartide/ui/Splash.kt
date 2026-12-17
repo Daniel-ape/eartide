@@ -16,14 +16,14 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 
-/** Start screen: the mark settles in on black, then fades to the app */
+/** Start screen: the mark is drawn like waves rolling in, then fades to the app */
 @Composable
 fun SplashScreen(onFinish: () -> Unit) {
     val enter = remember { Animatable(0f) }
     val leave = remember { Animatable(0f) }
     LaunchedEffect(Unit) {
-        enter.animateTo(1f, tween(520, easing = CubicBezierEasing(0.16f, 1f, 0.3f, 1f)))
-        delay(350)
+        enter.animateTo(1f, tween(850, easing = CubicBezierEasing(0.5f, 0f, 0.1f, 1f)))
+        delay(200)
         leave.animateTo(1f, tween(260))
         onFinish()
     }
@@ -31,13 +31,6 @@ fun SplashScreen(onFinish: () -> Unit) {
         Modifier.fillMaxSize().graphicsLayer { alpha = 1f - leave.value }.background(Color.Black).blockTouches(),
         contentAlignment = Alignment.Center,
     ) {
-        EartideMark(
-            Themes.black.accent, 150.dp,
-            Modifier.graphicsLayer {
-                alpha = enter.value
-                val s = 0.9f + 0.1f * enter.value
-                scaleX = s; scaleY = s
-            },
-        )
+        EartideMark(Themes.black.accent, 150.dp) { enter.value }
     }
 }

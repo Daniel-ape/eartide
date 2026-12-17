@@ -36,6 +36,10 @@ data class SourceShow(
     val language: String?,
     val audiobook: Boolean?,
     val episodes: List<Episode>,
+    /** A web page about the show, from a search source */
+    val link: String? = null,
+    /** The only sound is a short sample */
+    val isSample: Boolean = false,
 ) {
     fun toPodcast() = Podcast(
         feedUrl = key, title = title ?: feed?.let { f -> runCatching { URL(f).host.removePrefix("www.") }.getOrNull() } ?: "Podcast", author = author ?: "", artworkUrl = image,
@@ -50,7 +54,17 @@ data class SourceShow(
     )
 }
 
-data class ParsedSource(val type: String, val name: String, val author: String?, val shows: List<SourceShow>, val skipped: Int)
+data class ParsedSource(
+    val type: String, val name: String, val author: String?, val shows: List<SourceShow>, val skipped: Int,
+    /** Set when the source asks another service instead of listing shows */
+    val service: SourceService? = null,
+) {
+    /** "3 shows" or "Search and 8 lists" */
+    val contents: String get() = if (service == null) (if (shows.size == 1) "1 show" else "${shows.size} shows") else {
+        val lists = service.sections.size.let { if (it == 1) "1 list" else "$it lists" }
+        when { service.search == null -> lists.replaceFirstChar { it.uppercase() }; service.sections.isEmpty() -> "Search"; else -> "Search and $lists" }
+    }
+}
 
 data class Source(
     /** The link, or "file:..." for a file picked on the phone */
@@ -100,9 +114,14 @@ object SourceFormat {
             throw SourceException("The file is not valid JSON.")
         }
         val head = root as? JSONObject
+        if (head?.optString("type")?.lowercase() in setOf("torrent", "magnet", "usenet", "nzb")) throw SourceException("Eartide can't use torrent or download sources.")
+        if (head != null && head.optJSONArray("shows") == null && ServiceFormat.isService(head)) {
+            val host = if (sourceUrl.startsWith("http")) runCatching { URL(sourceUrl).host }.getOrNull() else null
+            return ParsedSource("service", text(head, "name", "title") ?: host ?: "My source", text(head, "author"), emptyList(), 0, ServiceFormat.parse(head))
+        }
         // Also accepts a bare list of shows
         val list = (root as? JSONArray) ?: head?.optJSONArray("shows") ?: head?.optJSONArray("podcasts")
-            ?: throw SourceException("The file has no \"shows\" list.")
+            ?: throw SourceException("The file has no \"shows\", \"search\" or \"discover\".")
         val type = when (head?.optString("type")?.lowercase()) {
             null, "", "provider" -> "provider"
             "metadata" -> "metadata"
@@ -171,7 +190,8 @@ object SourceFormat {
 /**
  * Sources that the user has added: JSON files that bring podcasts into the app.
  * A provider lists shows, with a feed or with direct audio links. A metadata file improves covers, titles and descriptions.
- * They are stored on the phone only and are never sent anywhere.
+ * A search source asks another service, so what you search for is sent there.
+ * Sources are stored on the phone only.
  */
 object Sources {
     private const val MAX_BYTES = 8 * 1024 * 1024
@@ -242,8 +262,138 @@ object Sources {
         return withMetadata(if (own != null && p.catalogId == null) own.dress(p) else p)
     }
 
+    // MARK: Search sources
+
+    data class Row(val id: String, val title: String, val source: String, val podcasts: List<Podcast>)
+    private data class Loaded(val at: Long, val keys: List<String>)
+
+    /** What the services have answered: every list, and the details of every title in them */
+    private val rows = mutableStateMapOf<String, Loaded>()
+    private val items = mutableStateMapOf<String, SourceShow>()
+    private val itemsFile get() = File(dir, "items.cache")
+    private val calls = HashMap<String, ArrayDeque<Long>>()
+    private val callLock = kotlinx.coroutines.sync.Mutex()
+    var isLoadingRows by mutableStateOf(false)
+        private set
+
+    val hasSearch: Boolean get() = list.any { it.enabled && it.parsed.service?.search != null }
+
+    /** The lists from search sources, with podcasts or audiobooks */
+    fun rows(books: Boolean): List<Row> = list.filter { it.enabled }.flatMap { s ->
+        s.parsed.service?.sections.orEmpty().mapNotNull { sec ->
+            val id = s.url + "#" + sec.id
+            val pods = rows[id]?.keys.orEmpty().mapNotNull { items[it]?.toPodcast() }.filter { it.isAudiobook == books }.map { withMetadata(it) }
+            if (pods.isEmpty()) null else Row(id, sec.title, s.parsed.name, pods)
+        }
+    }
+
+    /** The web page for a title that this app can't play in full */
+    fun page(key: String): String? = items[key]?.link
+    fun isSample(key: String): Boolean = items[key]?.isSample == true
+
+    /** Keeps to the number of questions per minute that the source asks for */
+    private suspend fun ask(s: Source, call: ServiceCall, query: String): List<SourceShow> {
+        val service = s.parsed.service ?: return emptyList()
+        callLock.lock()
+        try {
+            val log = calls.getOrPut(s.url) { ArrayDeque() }
+            while (log.isNotEmpty() && System.currentTimeMillis() - log.first() > 60_000) log.removeFirst()
+            if (log.size >= service.perMinute) kotlinx.coroutines.delay((60_000 - (System.currentTimeMillis() - log.first())).coerceIn(0, 60_000))
+            log.addLast(System.currentTimeMillis())
+        } finally {
+            callLock.unlock()
+        }
+        suspend fun get() = Net.request(call.address(query), call.method, call.headers, call.payload(query), call.timeoutMs)
+        val data = try { get() } catch (e: HttpException) {
+            if (e.status != 429) throw e
+            kotlinx.coroutines.delay(service.retryMs)
+            get()
+        }
+        if (data.size > MAX_BYTES) throw SourceException("The answer is too big.")
+        return withContext(Dispatchers.Default) { ServiceFormat.shows(String(data, Charsets.UTF_8), call, s.url) }
+    }
+
+    private fun remember(shows: List<SourceShow>) = shows.forEach { if (it.feed == null || items[it.key] == null) items[it.key] = it }
+
+    /** Loads the lists that are missing or older than twelve hours */
+    suspend fun loadRows(force: Boolean = false) {
+        if (isLoadingRows) return
+        isLoadingRows = true
+        try {
+            for (s in list.filter { it.enabled && it.parsed.service != null }) {
+                val due = s.parsed.service!!.sections.filter { force || System.currentTimeMillis() - (rows[s.url + "#" + it.id]?.at ?: 0L) > 12 * 3600_000L }
+                var failure: String? = null
+                for (group in due.chunked(3)) coroutineScope {
+                    group.map { sec ->
+                        async {
+                            try {
+                                val shows = ask(s, sec.call, "")
+                                remember(shows)
+                                rows[s.url + "#" + sec.id] = Loaded(System.currentTimeMillis(), shows.map { it.key })
+                            } catch (e: kotlinx.coroutines.CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                android.util.Log.w("Sources", sec.title, e)
+                                failure = "Some lists could not be loaded (${if (e is HttpException) "error ${e.status}" else "no answer"})."
+                            }
+                        }
+                    }.awaitAll()
+                }
+                if (due.isNotEmpty()) list.firstOrNull { it.url == s.url }?.let { if (it.error != failure) replace(it.copy(error = failure)) }
+                if (due.isNotEmpty()) saveItems()
+            }
+        } finally {
+            isLoadingRows = false
+        }
+    }
+
+    /** Asks every search source at the same time. A source that does not answer is left out. */
+    suspend fun search(query: String, books: Boolean): List<Row> = coroutineScope {
+        list.filter { it.enabled }.mapNotNull { s -> s.parsed.service?.search?.let { s to it } }.map { (s, call) ->
+            async {
+                val shows = try { ask(s, call, query) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
+                    android.util.Log.w("Sources", "search", e); emptyList()
+                }
+                remember(shows)
+                Row(s.url, s.parsed.name, s.parsed.name, shows.map { withMetadata(it.toPodcast()) }.filter { it.isAudiobook == books })
+            }
+        }.awaitAll().filter { it.podcasts.isNotEmpty() }
+    }
+
+    /** Keeps titles that are in a list or in the library, so they open without internet */
+    private suspend fun saveItems() {
+        val keep = rows.values.flatMap { it.keys }.toHashSet() + EartideApp.library.subscriptions.map { it.feedUrl } + EartideApp.library.history.map { it.podcastFeed }
+        val o = JSONObject()
+        o.put("rows", JSONObject().also { r -> rows.forEach { (k, v) -> r.put(k, JSONObject().put("at", v.at).put("keys", JSONArray(v.keys))) } })
+        o.put("items", JSONArray().also { a -> items.values.filter { it.key in keep }.forEach { a.put(itemJson(it)) } })
+        withContext(Dispatchers.IO) { runCatching { itemsFile.writeText(o.toString()) } }
+    }
+
+    /** Followed or opened from a search: saved at once */
+    fun keep(key: String) { if (items.containsKey(key)) scope.launch { saveItems() } }
+
+    private fun itemJson(s: SourceShow) = JSONObject().put("key", s.key).putOpt("id", s.id).putOpt("feed", s.feed).putOpt("title", s.title).putOpt("author", s.author)
+        .putOpt("image", s.image).putOpt("description", s.description).putOpt("category", s.category).putOpt("language", s.language)
+        .put("book", s.audiobook == true).putOpt("link", s.link).put("sample", s.isSample)
+        .also { o -> s.episodes.firstOrNull()?.let { e -> o.put("audio", e.audioUrl).put("audioTitle", e.title).putOpt("duration", e.duration) } }
+
+    private fun itemFrom(o: JSONObject): SourceShow {
+        val key = o.getString("key")
+        val title = o.optStr("title") ?: "Podcast"
+        val audio = o.optStr("audio")
+        return SourceShow(key, o.optStr("id"), o.optStr("feed"), title, o.optStr("author"), o.optStr("image"), o.optStr("description"), o.optStr("category"), o.optStr("language"),
+            o.optBoolean("book"), if (audio == null) emptyList() else listOf(Episode(id = "$key#" + SourceFormat.hash(audio), podcastFeed = key, podcastTitle = title,
+                title = o.optStr("audioTitle") ?: title, audioUrl = audio, artworkUrl = o.optStr("image"), duration = o.optDouble("duration").takeIf { !it.isNaN() })),
+            o.optStr("link"), o.optBoolean("sample"))
+    }
+
     /** Shows that have their episodes in the source file have no feed to fetch */
     fun result(key: String): FeedParser.Result? {
+        if (key.startsWith("item:")) {
+            val show = items[key] ?: throw FeedParser.FeedException("The source for this show is turned off or removed.")
+            val p = withMetadata(show.toPodcast())
+            return FeedParser.Result(p, show.episodes.map { it.copy(podcastTitle = p.title) })
+        }
         if (!key.startsWith("source:")) return null
         val show = provided[key] ?: throw FeedParser.FeedException("The source for this show is turned off or removed.")
         val p = withMetadata(show.toPodcast())
@@ -254,6 +404,19 @@ object Sources {
         dir = File(context.filesDir, "sources").apply { mkdirs() }
         runCatching {
             if (detailsFile.exists()) JSONArray(detailsFile.readText()).objects().forEach { o -> Podcast.fromJson(o).let { details[it.feedUrl] = it } }
+        }
+        runCatching {
+            if (itemsFile.exists()) {
+                val o = JSONObject(itemsFile.readText())
+                (o.optJSONArray("items") ?: JSONArray()).objects().forEach { i -> itemFrom(i).let { items[it.key] = it } }
+                o.optJSONObject("rows")?.let { r ->
+                    r.keys().forEach { k ->
+                        val v = r.getJSONObject(k)
+                        val keys = v.optJSONArray("keys") ?: JSONArray()
+                        rows[k] = Loaded(v.optLong("at"), (0 until keys.length()).map { keys.getString(it) })
+                    }
+                }
+            }
         }
         dir.listFiles { f -> f.name.endsWith(".json") }?.sortedBy { it.lastModified() }?.forEach { f ->
             runCatching {
@@ -324,6 +487,7 @@ object Sources {
         list += s
         EartideApp.library.applySources()
         scope.launch { fillDetails() }
+        if (parsed.service != null) scope.launch { loadRows() }
         return s
     }
 
@@ -338,11 +502,13 @@ object Sources {
         scope.launch {
             store(new)
             changed(new)
+            if (on && new.parsed.service != null) loadRows()
         }
     }
 
     fun remove(s: Source) {
         list.removeAll { it.url == s.url }
+        rows.keys.filter { it.startsWith(s.url + "#") }.forEach { rows.remove(it) }
         file(s.url).delete()
         scope.launch { changed(s) }
     }

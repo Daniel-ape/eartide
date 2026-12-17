@@ -1,0 +1,89 @@
+{
+  "id": "test-search",
+  "name": "Search test",
+  "version": "1.0.0",
+  "capabilities": {
+    "search": true,
+    "discover": true
+  },
+  "search": {
+    "request": {
+      "method": "GET",
+      "url": "https://itunes.apple.com/search?term={QUERY}&media=audiobook&limit=20&country=se&lang=sv_se",
+      "headers": {
+        "Accept": "application/json"
+      },
+      "timeout": 15000
+    },
+    "response": {
+      "type": "json",
+      "resultsPath": "results",
+      "mapping": {
+        "title": "collectionName",
+        "author": "artistName",
+        "cover": "artworkUrl100",
+        "description": "description",
+        "isbn": "collectionId",
+        "genres": "primaryGenreName",
+        "publisher": "copyright",
+        "publishedYear": "releaseDate"
+      }
+    }
+  },
+  "discover": {
+    "sections": [
+      {
+        "id": "best",
+        "title": "Bästsäljare",
+        "request": {
+          "method": "GET",
+          "url": "https://itunes.apple.com/search?term=bästsäljare+ljudbok&media=audiobook&limit=20&country=se&lang=sv_se",
+          "headers": {
+            "Accept": "application/json"
+          },
+          "timeout": 15000
+        },
+        "response": {
+          "type": "json",
+          "resultsPath": "results",
+          "mapping": {
+            "title": "collectionName",
+            "author": "artistName",
+            "cover": "artworkUrl100",
+            "description": "description",
+            "isbn": "collectionId",
+            "genres": "primaryGenreName"
+          }
+        }
+      },
+      {
+        "id": "crime",
+        "title": "Deckare",
+        "request": {
+          "method": "GET",
+          "url": "https://itunes.apple.com/search?term=deckare+thriller+ljudbok&media=audiobook&limit=20&country=se&lang=sv_se",
+          "headers": {
+            "Accept": "application/json"
+          },
+          "timeout": 15000
+        },
+        "response": {
+          "type": "json",
+          "resultsPath": "results",
+          "mapping": {
+            "title": "collectionName",
+            "author": "artistName",
+            "cover": "artworkUrl100",
+            "description": "description",
+            "isbn": "collectionId",
+            "genres": "primaryGenreName"
+          }
+        }
+      }
+    ]
+  },
+  "rateLimit": {
+    "requestsPerMinute": 20,
+    "retryAfterMs": 3000
+  }
+}

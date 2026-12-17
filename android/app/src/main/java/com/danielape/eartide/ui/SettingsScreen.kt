@@ -27,6 +27,7 @@ import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.UnfoldMore
+import androidx.compose.material.icons.rounded.FileOpen
 import androidx.compose.material.icons.rounded.IosShare
 import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.foundation.shape.CircleShape
@@ -285,6 +286,8 @@ fun AppSettingsScreen(fullPage: Boolean = false) {
             if (open == "Bibliotek") item {
                 Group {
                     SettingRow("Uppdatera alla poddar", icon = Icons.Rounded.Refresh, onClick = { lib.refreshAllAsync(); EartideApp.toast("Uppdaterar…") })
+                    val importer = rememberOpmlImport { }
+                    SettingRow("Import from another app", value = "OPML", icon = Icons.Rounded.FileOpen, onClick = importer)
                     if (lib.subscriptions.isNotEmpty()) {
                         val ctx = androidx.compose.ui.platform.LocalContext.current
                         SettingRow("Exportera mina poddar", value = "OPML", icon = Icons.Rounded.IosShare, onClick = { exportOpml(ctx) })

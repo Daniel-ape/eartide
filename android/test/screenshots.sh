@@ -49,7 +49,14 @@ PY
 
 clear_system_window
 shot 01-welcome
-tap "Get started"; shot 02-home 12
+tap "Get started"; shot 01b-topics 8
+tap "True crime"; tap "History"; shot 01c-topics 2
+tap "Continue"; shot 01d-shows 4
+adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb pull /sdcard/ui.xml /tmp/ui.xml >/dev/null 2>&1
+ONE=$(grep -o 'content-desc="Follow [^"]*"' /tmp/ui.xml | head -1 | sed 's/content-desc="//; s/"$//' | python3 -c 'import html,sys; print(sys.stdin.read().strip())')
+echo "First suggestion: $ONE"
+tap "$ONE"; shot 01e-shows 2
+tap "Start with 1 show"; shot 02-home 14
 tap "Podcasts"; shot 03-podcasts 8
 tap "Audiobooks"; shot 04-audiobooks 3
 tap "Library"; shot 05-library 3
@@ -61,7 +68,7 @@ adb shell input keyevent KEYCODE_BACK; sleep 2
 tap "Sources"; shot 09-sources-empty 3
 BASE="https://raw.githubusercontent.com/${GITHUB_REPOSITORY:-Daniel-ape/eartide}/main/android/test/sources"
 hide_keyboard() { adb shell dumpsys input_method | grep -q "mInputShown=true" && adb shell input keyevent KEYCODE_BACK; sleep 1; }
-for f in provider metadata; do
+for f in provider metadata search; do
   tap "Link to a source"; sleep 2
   # Short pieces, because the emulator drops letters in long texts
   echo "$BASE/$f.json" | fold -w 12 | while read -r part; do adb shell input text "$part" </dev/null; sleep 0.4; done
@@ -72,7 +79,9 @@ for f in provider metadata; do
   shot "09-$f" 6
 done
 shot 10-sources-added 1
-tap "Audiobooks"; shot 11-audiobooks-from-source 6
+tap "Audiobooks"; shot 11-audiobooks-from-source 12
+adb shell input swipe 540 1800 540 700; shot 11b-search-source-lists 3
+adb shell input swipe 540 700 540 2100; sleep 2
 tap "The Art of War"; shot 12-audiobook 6
 tap "Start listening"; shot 13-mini-player 20
 adb shell dumpsys media_session | grep -E "state=PlaybackState" | head -2

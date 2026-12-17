@@ -215,7 +215,7 @@ fun NowPlayingScreen() {
                         Spacer(Modifier.width(8.dp))
                     }
                 }
-                // Rak tidslinje
+                // Tidslinjen: en våg för det som är spelat
                 Spacer(Modifier.height(10.dp))
                 Scrubber(
                     value = minOf(shown, total), total = total,
@@ -329,7 +329,6 @@ fun NowPlayingScreen() {
 private fun Scrubber(value: Double, total: Double, onChanged: (Double) -> Unit, onEnded: (Double) -> Unit) {
     var dragging by remember { mutableStateOf(false) }
     var last by remember { mutableFloatStateOf(0f) }
-    val h by animateDpAsState(if (dragging) 7.dp else 4.dp, label = "bar")
     BoxWithConstraints(
         Modifier.fillMaxWidth().height(30.dp)
             .pointerInput(total) {
@@ -349,10 +348,8 @@ private fun Scrubber(value: Double, total: Double, onChanged: (Double) -> Unit, 
         contentAlignment = Alignment.CenterStart,
     ) {
         val f = if (total > 0) (value / total).toFloat().coerceIn(0f, 1f) else 0f
-        val knob = if (dragging) 18.dp else 12.dp
-        Box(Modifier.fillMaxWidth().height(h).clip(CircleShape).background(Color.White.copy(alpha = 0.25f)))
-        Box(Modifier.width(maxOf(h, maxWidth * f)).height(h).clip(CircleShape).background(Color.White))
-        Box(Modifier.offset(x = (maxWidth * f - knob / 2).coerceIn(0.dp, maxWidth - knob)).size(knob).clip(CircleShape).background(Color.White))
+        val knob by animateDpAsState(if (dragging) 22.dp else 16.dp, label = "knob")
+        WaveLine(f, color = Color.White, rest = Color.White.copy(alpha = 0.22f), amplitude = 5.dp, wavelength = 30.dp, stroke = 5.dp, knob = knob)
     }
 }
 

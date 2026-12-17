@@ -176,12 +176,24 @@ class Library(private val context: Context, private val prefs: Prefs) {
             subscriptions.removeAll { it.feedUrl == p.feedUrl }
         } else {
             subscriptions.add(0, p)
+            Sources.keep(p.feedUrl)
             scope.launch { refresh(p) }
         }
         save()
     }
 
     /** fresh = use the title and category from the feed instead of the ones that are saved */
+    /** Follows all podcasts in a list from another app. Returns how many that were new. */
+    fun importOpml(data: ByteArray): Int {
+        val new = Opml.parse(data).map { (title, feed) -> Podcast(feedUrl = FeedParser.normalize(feed), title = title) }
+            .distinctBy { it.feedUrl }.filter { !isSubscribed(it.feedUrl) }
+        if (new.isEmpty()) return 0
+        subscriptions.addAll(0, new)
+        save()
+        scope.launch { new.chunked(6).forEach { group -> group.map { p -> async { refresh(p, fresh = true) } }.awaitAll() } }
+        return new.size
+    }
+
     suspend fun refresh(p: Podcast, fresh: Boolean = false): FeedParser.Result? {
         return try {
             val r = FeedParser.fetch(p.feedUrl)

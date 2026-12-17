@@ -474,6 +474,36 @@ object TopCharts {
     private val loadedAt = mutableMapOf<String, Long>()
     private var restored = false
 
+    /** Topics on the welcome pages, and Apple's categories that belong to them */
+    val topics: List<Pair<String, Set<String>>> = listOf(
+        "True crime" to setOf("True Crime"),
+        "Comedy" to setOf("Comedy", "Comedy Interviews", "Improv", "Stand-Up"),
+        "News" to setOf("News", "Daily News", "Politics", "News Commentary", "Entertainment News", "Business News", "Government"),
+        "Society" to setOf("Society & Culture", "Documentary", "Personal Journals", "Relationships", "Philosophy"),
+        "Sports" to setOf("Sports", "Sport", "Football", "Soccer", "Hockey", "Cricket", "Rugby", "Golf", "Running", "Basketball", "Baseball", "Fantasy Sports"),
+        "History" to setOf("History"),
+        "Business" to setOf("Business", "Investing", "Entrepreneurship", "Careers", "Marketing", "Management"),
+        "Health" to setOf("Health & Fitness", "Mental Health", "Self-Improvement", "Medicine", "Nutrition", "Fitness", "Sexuality"),
+    )
+
+    /** The chart for the phone's country, filled up with the others in English */
+    private fun nearby(): List<Podcast> {
+        val here = java.util.Locale.getDefault().country.lowercase()
+        return (listOf(here) + listOf("us", "gb", "ca", "au")).distinct().flatMap { lists[it] ?: emptyList() }.distinctBy { it.feedUrl }
+    }
+
+    fun inTopic(topic: String): List<Podcast> {
+        val names = topics.firstOrNull { it.first == topic }?.second ?: return emptyList()
+        return nearby().filter { it.category in names }
+    }
+
+    /** One from every topic at a time, so that all picked topics are seen at once */
+    fun suggestions(picked: Set<String>): List<Podcast> {
+        if (picked.isEmpty()) return nearby().take(24)
+        val lists = topics.map { it.first }.filter { it in picked }.map { inTopic(it) }
+        return (0 until 12).flatMap { i -> lists.mapNotNull { it.getOrNull(i) } }.distinctBy { it.feedUrl }.take(24)
+    }
+
     fun title(code: String) = countries.firstOrNull { it.code == code }?.title ?: "Topplista"
 
     private fun restore() {

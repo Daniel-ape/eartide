@@ -117,6 +117,7 @@ fun PodcastScreen(initial: Podcast) {
         ?: ordered.firstOrNull { !lib.isPlayed(it) } ?: ordered.firstOrNull()
     val playLabel = when {
         nextUp == null -> "Spela"
+        com.danielape.eartide.Sources.isSample(p.feedUrl) -> "Play sample"
         lib.position(nextUp) > 10 -> "Fortsätt"
         isBook -> if (episodes.none { lib.isPlayed(it) }) "Börja lyssna" else "Spela nästa kapitel"
         nextUp.id == episodes.firstOrNull()?.id -> "Spela senaste"
@@ -161,7 +162,7 @@ fun PodcastScreen(initial: Podcast) {
                     }
                     val meta = listOfNotNull(
                         Categories.name(p.category)?.let { tr(it) },
-                        if (episodes.isEmpty()) null else tr("${episodes.size} ${if (isBook) "kapitel" else "avsnitt"}"),
+                        if (episodes.isEmpty() || p.feedUrl.startsWith("item:")) null else tr("${episodes.size} ${if (isBook) "kapitel" else "avsnitt"}"),
                         if (isBook) null else frequency?.let { tr(it) },
                     ).joinToString(" · ")
                     if (meta.isNotEmpty()) Text(meta, color = W.secondary, fontSize = 13.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 4.dp))
@@ -254,6 +255,21 @@ fun PodcastScreen(initial: Podcast) {
                         Spacer(Modifier.height(12.dp))
                         AccentButton("Försök igen") {
                             scope.launch { loading = true; failed = lib.refresh(p) == null; loading = false }
+                        }
+                    }
+                }
+                p.feedUrl.startsWith("item:") -> item {
+                    // A title that a search source knows about, without the whole sound
+                    val page = com.danielape.eartide.Sources.page(p.feedUrl)
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        if (episodes.isEmpty() || com.danielape.eartide.Sources.isSample(p.feedUrl)) Text(
+                            if (episodes.isEmpty()) "This source has information about the title, but no audio." else "This source only has a short sample.",
+                            color = W.secondary, fontSize = 15.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(bottom = 14.dp),
+                        ) else EpisodeRow(episodes.first(), showArtwork = false) { playAndOpen(episodes.first()) }
+                        if (page != null) {
+                            val host = runCatching { java.net.URL(page).host.removePrefix("www.") }.getOrDefault("the web")
+                            val uri = androidx.compose.ui.platform.LocalUriHandler.current
+                            GhostButton("Open on $host") { runCatching { uri.openUri(page) } }
                         }
                     }
                 }

@@ -19,7 +19,7 @@ def chart(cc):
         except Exception as e:
             print(cc, host, e, file=sys.stderr)
     if not ids: return []
-    res = get(f"https://itunes.apple.com/lookup?entity=podcast&country={cc}&id={','.join(ids)}")["results"]
+    res = get(f"https://itunes.apple.com/lookup?entity=podcast&country={cc}&lang=en_us&id={','.join(ids)}")["results"]
     rank = {i: n for n, i in enumerate(ids)}
     out, seen = [], set()
     for r in sorted(res, key=lambda r: rank.get(str(r.get("collectionId")), 999)):

@@ -16,6 +16,7 @@ object AppInfo {
         "Det som sparas på telefonen" to "Vilka poddar och ljudböcker du följer, var du är i ett avsnitt, din kö, sparade och nedladdade avsnitt, din historik och dina inställningar sparas bara på din egen telefon. Inget av det skickas till oss. Tar du bort appen, eller väljer Återställ appen i inställningarna, försvinner allt.",
         "Ingen reklam och ingen spårning" to "Appen har ingen reklam och inga verktyg för statistik, analys eller spårning. Vi vet inte vem som använder appen eller vad du lyssnar på.",
         "Vad appen hämtar från internet" to "Appen hämtar listan över poddar och ljudböcker från vår katalog hos Supabase, avsnitten från poddarnas egna flöden och omslagen via bildtjänsten wsrv.nl. Som vid all trafik på internet kan dessa tjänster se din telefons IP-adress när den hämtar något, men vi samlar inte in den och använder den inte till något.",
+        "Sources with search" to "If you add a source that can search, what you search for is sent to the service that the source uses. Lists from such a source are also loaded from that service.",
         "Admin" to "Bara de som sköter katalogen loggar in, med ett adminkonto. Deras e-postadress används enbart för inloggningen.",
         "Barn" to "Eartide samlar inte in uppgifter om någon, och därför inte heller om barn.",
         "Ändringar" to "Ändras policyn uppdaterar vi den här texten i appen. Senast uppdaterad 8 december 2026.",

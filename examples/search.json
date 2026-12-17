@@ -1,0 +1,42 @@
+{
+  "name": "Podcast search",
+  "author": "Your name",
+  "search": {
+    "kind": "podcast",
+    "request": {
+      "url": "https://itunes.apple.com/search?term={QUERY}&media=podcast&limit=25"
+    },
+    "response": {
+      "resultsPath": "results",
+      "mapping": {
+        "title": "collectionName",
+        "author": "artistName",
+        "cover": "artworkUrl600",
+        "feed": "feedUrl",
+        "genres": "primaryGenreName"
+      }
+    }
+  },
+  "discover": {
+    "sections": [
+      {
+        "id": "cooking",
+        "title": "Cooking",
+        "kind": "podcast",
+        "request": {
+          "url": "https://itunes.apple.com/search?term=cooking&media=podcast&limit=20"
+        },
+        "response": {
+          "resultsPath": "results",
+          "mapping": {
+            "title": "collectionName",
+            "author": "artistName",
+            "cover": "artworkUrl600",
+            "feed": "feedUrl",
+            "genres": "primaryGenreName"
+          }
+        }
+      }
+    ]
+  }
+}
