@@ -1,0 +1,22 @@
+Ignoring --strip-bitcode because --sign was not passed
+PLAYING Audiobook from a source: 0:03 -> 0:07
+PLAYING How long do you have: 0:01 -> 0:04
+Test Case '-[EartideTests.SourceFormatTests testAudiobooksStartWithChapterOneLast]' passed (0.009 seconds).
+Test Case '-[EartideTests.SourceFormatTests testFindsTheSameBook]' passed (0.002 seconds).
+Test Case '-[EartideTests.SourceFormatTests testGitHubPagesBecomeRawFiles]' passed (0.002 seconds).
+Test Case '-[EartideTests.SourceFormatTests testMetadataChangesOnlyWhatIsWritten]' passed (0.025 seconds).
+Test Case '-[EartideTests.SourceFormatTests testOnlyWebLinksAreAllowed]' passed (0.004 seconds).
+Test Case '-[EartideTests.SourceFormatTests testReadsAnswersFromAService]' passed (0.007 seconds).
+Test Case '-[EartideTests.SourceFormatTests testReadsEpisodesAndRelativeLinks]' passed (0.007 seconds).
+Test Case '-[EartideTests.SourceFormatTests testReadsNestedFieldsTemplatesAndFeeds]' passed (0.004 seconds).
+Test Case '-[EartideTests.SourceFormatTests testReadsPlainFeedLinks]' passed (0.001 seconds).
+Test Case '-[EartideTests.SourceFormatTests testReadsSearchSources]' passed (0.001 seconds).
+Test Case '-[EartideTests.SourceFormatTests testRefusesOtherKindsOfServices]' passed (0.001 seconds).
+Test Case '-[EartideTests.SourceFormatTests testRejectsBadFiles]' passed (0.000 seconds).
+Test Case '-[EartideUITests.WalkthroughTests testWalkthrough]' passed (452.398 seconds).
+Test Suite 'All tests' passed at 2026-12-17 12:31:12.486.
+Test Suite 'All tests' passed at 2026-12-17 12:38:58.289.
+Test Suite 'EartideTests.xctest' passed at 2026-12-17 12:31:12.486.
+Test Suite 'EartideUITests.xctest' passed at 2026-12-17 12:38:58.289.
+Test Suite 'SourceFormatTests' passed at 2026-12-17 12:31:10.189.
+Test Suite 'WalkthroughTests' passed at 2026-12-17 12:38:58.286.
